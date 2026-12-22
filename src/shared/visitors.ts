@@ -5,7 +5,7 @@
 
 /** 답방 표시를 유지하는 기간(일) */
 export const RETURN_VISIT_DAYS = 30
-/** "답방 갈 곳 찾아보기"에서 여는 내 최신 글 수 (설정 기본값, 범위) */
+/** 답방 확인에서 여는 내 최신 글 수 (설정 기본값, 범위) */
 export const REPLY_CHECK_POSTS = { min: 1, max: 10, default: 3 } as const
 
 /** 내 글에 달린 댓글 하나 (웹뷰에서 읽음) */
@@ -67,10 +67,65 @@ export interface ReturnVisit {
   /** 그 댓글이 달린 내 글 */
   logNo: string
   postTitle: string
+  /** 묶음의 기준이 된 내 글: 이 사람이 댓글 단 내 글 중 가장 최근 글 */
+  groupLogNo: string
+  groupTitle: string
   /** 최근 RETURN_VISIT_DAYS일 안에 내 글에 단 댓글 수 */
   count: number
   /** 그 사람의 가장 최근 댓글 뒤로 내가 그 블로그에 댓글을 남긴 시각 (답방 완료). 아직이면 null */
   visitedAt: string | null
+}
+
+/** 네이버 logNo는 숫자로 늘어난다. 숫자로 읽히면 BigInt로, 아니면 문자열로 비교한다 */
+export function compareLogNo(a: string, b: string): number {
+  const numeric = (s: string): bigint | null => {
+    if (!/^\d+$/.test(s)) return null
+    try {
+      return BigInt(s)
+    } catch {
+      return null
+    }
+  }
+  const na = numeric(a)
+  const nb = numeric(b)
+  if (na !== null && nb !== null) return na === nb ? 0 : na > nb ? 1 : -1
+  if (na !== null) return 1
+  if (nb !== null) return -1
+  return a.localeCompare(b)
+}
+
+export interface ReturnVisitGroup<T extends ReturnVisit = ReturnVisit> {
+  /** 묶음의 기준이 된 내 글 logNo */
+  logNo: string
+  postTitle: string
+  visits: T[]
+}
+
+/**
+ * 답방할 사람을 내 글별로 묶는다.
+ * 묶음은 내 글의 logNo가 큰(최근) 것부터, 묶음 안에서는 최근에 댓글 단 사람부터.
+ */
+export function groupReturnVisits<T extends ReturnVisit>(visits: readonly T[]): ReturnVisitGroup<T>[] {
+  const byPost = new Map<string, ReturnVisitGroup<T>>()
+  for (const v of visits) {
+    const logNo = v.groupLogNo || v.logNo
+    let g = byPost.get(logNo)
+    if (!g) {
+      g = { logNo, postTitle: v.groupTitle || v.postTitle, visits: [] }
+      byPost.set(logNo, g)
+    }
+    g.visits.push(v)
+  }
+  const groups = [...byPost.values()]
+  for (const g of groups) g.visits.sort((a, b) => b.lastAt.localeCompare(a.lastAt))
+  return groups.sort((a, b) => compareLogNo(b.logNo, a.logNo))
+}
+
+/** 답방 탭에 보이던 순서: 아직인 사람 먼저, 각각 최근 댓글 순 */
+export function sortReturnVisits<T extends ReturnVisit>(visits: readonly T[]): T[] {
+  return [...visits].sort(
+    (a, b) => Number(a.visitedAt !== null) - Number(b.visitedAt !== null) || b.lastAt.localeCompare(a.lastAt)
+  )
 }
 
 /**
@@ -97,10 +152,26 @@ export function pickReturnVisits(
     if (!v.blogId || v.blogId === myBlogId || v.at < since) continue
     const cur = byBlog.get(v.blogId)
     if (!cur) {
-      byBlog.set(v.blogId, { blogId: v.blogId, nick: v.nick, lastAt: v.at, logNo: v.logNo, postTitle: v.postTitle, count: 1, visitedAt: null })
+      byBlog.set(v.blogId, {
+        blogId: v.blogId,
+        nick: v.nick,
+        lastAt: v.at,
+        logNo: v.logNo,
+        postTitle: v.postTitle,
+        groupLogNo: v.logNo,
+        groupTitle: v.postTitle,
+        count: 1,
+        visitedAt: null
+      })
     } else {
       cur.count++
       if (v.at > cur.lastAt) Object.assign(cur, { lastAt: v.at, nick: v.nick || cur.nick, logNo: v.logNo, postTitle: v.postTitle })
+      // 가장 최근 댓글이 아니라, 댓글 단 내 글 중 가장 최근 글을 묶음 기준으로 삼는다
+      const cmp = compareLogNo(v.logNo, cur.groupLogNo)
+      if (cmp > 0 || (cmp === 0 && !cur.groupTitle && v.postTitle)) {
+        cur.groupLogNo = v.logNo
+        cur.groupTitle = v.postTitle
+      }
     }
   }
   for (const r of byBlog.values()) {

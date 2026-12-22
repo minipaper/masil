@@ -34,6 +34,16 @@ export function daysSince(iso: string, now = new Date()): number {
   return Math.round((startOfDay(now) - startOfDay(new Date(iso))) / 86_400_000)
 }
 
+/** "방금 전", "2시간 전", "3일 전" 같은 상대 시각 */
+export function formatAgo(iso: string, now = new Date()): string {
+  const min = Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000)
+  if (min < 1) return '방금 전'
+  if (min < 60) return `${min}분 전`
+  const hour = Math.floor(min / 60)
+  if (hour < 24) return `${hour}시간 전`
+  return `${Math.floor(hour / 24)}일 전`
+}
+
 /** "마지막 댓글 12일 전" 같은 문구 */
 export function formatLastComment(iso: string | null, now = new Date()): string {
   if (!iso) return '아직 댓글 없음'

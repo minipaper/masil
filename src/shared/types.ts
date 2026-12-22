@@ -88,7 +88,7 @@ export interface Settings {
   myBlogId: string | null
   paneWidths: { left: number; right: number }
   rightCollapsed: boolean
-  /** "답방 갈 곳 찾아보기"에서 여는 내 최신 글 수 */
+  /** 답방 확인에서 여는 내 최신 글 수 */
   replyCheckPosts: number
   ai: AiSettings
   /** API 키 저장 여부 (키 자체는 renderer로 보내지 않는다) */
@@ -238,11 +238,15 @@ export interface AiModelsResult {
 
 export interface VisitScanStatus {
   running: boolean
+  /** "지금 확인"이 아니라 RSS 확인 뒤에 저절로 도는 중 */
+  automatic: boolean
   /** 연 글 수 / 열 글 수 */
   done: number
   total: number
   /** 이번에 새로 찾은 댓글 수 */
   found: number
+  /** 이번에 읽지 못한 글 수 (자동 확인의 실패 안내에 쓴다) */
+  failed: number
   lastAt: string | null
   /** 안내나 오류 (예: 내 블로그에 글이 없어요) */
   message: string | null
@@ -256,6 +260,9 @@ export interface ReturnVisitItem {
   lastAt: string
   logNo: string
   postTitle: string
+  /** 묶음의 기준이 된 내 글 (이 사람이 댓글 단 내 글 중 가장 최근 글) */
+  groupLogNo: string
+  groupTitle: string
   count: number
   /** 답방 완료한 시각 (그 사람의 최근 댓글 뒤로 내가 그 블로그에 댓글을 남김). 아직이면 null */
   visitedAt: string | null

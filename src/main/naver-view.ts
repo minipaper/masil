@@ -1,8 +1,9 @@
 import { join } from 'node:path'
-import { BrowserWindow, WebContentsView, session, shell } from 'electron'
+import { app, BrowserWindow, WebContentsView, session, shell } from 'electron'
 import { NAVER_PARTITION } from '@shared/policy'
 import type { NaverNav } from '@shared/ipc'
 import type { NaverViewState, Rect } from '@shared/types'
+import { toChromeUserAgent } from '@shared/user-agent'
 
 const LOGIN_URL = 'https://nid.naver.com/nidlogin.login?mode=form&url=https%3A%2F%2Fblog.naver.com%2F'
 const HOME_URL = 'https://blog.naver.com/'
@@ -13,6 +14,73 @@ function isNaverHost(url: string): boolean {
     return h === 'naver.com' || h.endsWith('.naver.com')
   } catch {
     return false
+  }
+}
+
+/** 보이는 블로그 창과 숨은 답방 확인 창이 함께 쓰는 웹뷰 설정 */
+export function naverWebPreferences(): Electron.WebPreferences {
+  return {
+    partition: NAVER_PARTITION,
+    preload: join(__dirname, '../preload/naver.js'),
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    // 본문과 댓글이 mainFrame iframe 안에 있어서 하위 프레임에도 preload를 넣는다
+    nodeIntegrationInSubFrames: true
+  }
+}
+
+/** 로그인 여부는 세션 쿠키 존재로만 판단한다. 쿠키 값이나 비밀번호는 읽지 않는다. */
+export async function hasNaverLogin(): Promise<boolean> {
+  const cookies = await session.fromPartition(NAVER_PARTITION).cookies.get({ name: 'NID_AUT' })
+  return cookies.length > 0
+}
+
+/**
+ * 답방 확인이 쓰는 숨은 웹뷰. 보이는 NaverView와 같은 세션·preload·UA를 쓰고,
+ * 화면에 보이지 않고 소리도 나지 않는다. 확인이 시작될 때 만들고 끝나면 없앤다.
+ */
+export class HiddenNaverView {
+  readonly view: WebContentsView
+  private closed = false
+
+  constructor(private readonly win: BrowserWindow) {
+    this.view = new WebContentsView({
+      // 숨겨도 댓글 목록이 제때 그려지도록 타이머를 늦추지 않는다
+      webPreferences: { ...naverWebPreferences(), backgroundThrottling: false }
+    })
+    this.view.setBackgroundColor('#ffffff')
+    this.view.setVisible(false)
+    const wc = this.view.webContents
+    wc.setAudioMuted(true)
+    const ses = session.fromPartition(NAVER_PARTITION)
+    wc.setUserAgent(toChromeUserAgent(ses.getUserAgent(), app.getName()))
+    // 숨은 창에서는 새 창을 열지 않는다
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.contentView.addChildView(this.view)
+  }
+
+  get webContents(): Electron.WebContents {
+    return this.view.webContents
+  }
+
+  load(url: string): void {
+    void this.view.webContents.loadURL(url).catch(() => undefined)
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    try {
+      if (!this.win.isDestroyed()) this.win.contentView.removeChildView(this.view)
+    } catch {
+      // 이미 창에서 떨어져 나감
+    }
+    try {
+      this.view.webContents.close()
+    } catch {
+      // 이미 닫힘
+    }
   }
 }
 
@@ -33,17 +101,7 @@ export class NaverView {
     private readonly emit: (s: NaverViewState) => void,
     private readonly onNavigate: (url: string) => void
   ) {
-    this.view = new WebContentsView({
-      webPreferences: {
-        partition: NAVER_PARTITION,
-        preload: join(__dirname, '../preload/naver.js'),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        // 본문과 댓글이 mainFrame iframe 안에 있어서 하위 프레임에도 preload를 넣는다
-        nodeIntegrationInSubFrames: true
-      }
-    })
+    this.view = new WebContentsView({ webPreferences: naverWebPreferences() })
     this.view.setBackgroundColor('#ffffff')
     this.view.setVisible(false)
     win.contentView.addChildView(this.view)
@@ -131,10 +189,8 @@ export class NaverView {
     }
   }
 
-  /** 로그인 여부는 세션 쿠키 존재로만 판단한다. 쿠키 값이나 비밀번호는 읽지 않는다. */
   private async refreshLogin(): Promise<void> {
-    const cookies = await session.fromPartition(NAVER_PARTITION).cookies.get({ name: 'NID_AUT' })
-    this.loggedIn = cookies.length > 0
+    this.loggedIn = await hasNaverLogin()
   }
 
   private isVisible(): boolean {

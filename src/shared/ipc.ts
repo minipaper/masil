@@ -9,6 +9,7 @@ export const IPC = {
   postsOpen: 'posts:open',
   postsSkip: 'posts:skip',
   postsNextPending: 'posts:next-pending',
+  postsNewestPerBlog: 'posts:newest-per-blog',
   checkNow: 'check:now',
   checkStatus: 'check:status',
   settingsGet: 'settings:get',

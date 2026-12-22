@@ -7,7 +7,7 @@
  *  - 입력칸 채우기까지만 한다.
  *  - 등록·공감 클릭은 capture 리스너로 감지만 하고 기본 동작을 막지 않는다.
  *  - 예외로 누를 수 있는 버튼은 둘뿐이고, 사용자가 앱의 버튼을 눌렀을 때만 누른다.
- *    · 접힌 댓글 영역을 펼치는 토글(#Comi{logNo}): "채우기"를 눌렀을 때 ("답방 갈 곳 찾아보기"는 모바일 댓글 화면을 읽어 아무것도 누르지 않는다)
+ *    · 접힌 댓글 영역을 펼치는 토글(#Comi{logNo}): "채우기"를 눌렀을 때 (답방 확인은 모바일 댓글 화면을 읽어 아무것도 누르지 않는다)
  *    · 댓글의 "답글" 버튼(답글 입력칸 열기): 그 댓글의 답글 초안에서 "채우기"를 눌렀을 때
  */
 import { ipcRenderer } from 'electron'
@@ -28,7 +28,7 @@ import { putText } from './fill-text'
 import { SEL, first } from './naver-selectors'
 
 const isPostView = /\/PostView\.naver$/i.test(location.pathname) && location.hostname === 'blog.naver.com'
-/** "답방 갈 곳 찾아보기"가 여는 모바일 댓글 화면. 읽기만 한다 */
+/** 답방 확인이 여는 모바일 댓글 화면. 읽기만 한다 */
 const isMobileComments =
   /\/PostView\.naver$/i.test(location.pathname) && location.hostname === 'm.blog.naver.com' && new URLSearchParams(location.search).get('modal') === 'comment'
 
@@ -216,7 +216,7 @@ function commentCount(): number | null {
 }
 
 /**
- * "답방 갈 곳 찾아보기": 모바일 댓글 화면(m.blog.naver.com/PostView.naver?…&modal=comment)에서 댓글을 읽어 보낸다.
+ * 답방 확인: 모바일 댓글 화면(m.blog.naver.com/PostView.naver?…&modal=comment)에서 댓글을 읽어 보낸다.
  * 이 화면은 댓글 목록이 처음부터 펼쳐져 있어서 아무것도 누르지 않는다.
  * PC 글 화면의 "댓글 N" 토글은 펼치는 데 몇 초씩 걸리고, 다시 누르면 닫혀 버려 믿을 수 없었다 (2026-11-21).
  */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatRollDate } from '@shared/format'
+  import { formatAgo, formatRollDate } from '@shared/format'
   import NeighborBook from './components/NeighborBook.svelte'
   import RightPanel from './components/RightPanel.svelte'
   import SettingsDialog from './components/SettingsDialog.svelte'
@@ -8,10 +8,32 @@
   import WebPane from './components/WebPane.svelte'
   import Mark from './components/Mark.svelte'
   import { appState, type LeftTab } from './lib/app-state.svelte'
-  import ReturnVisits from './components/ReturnVisits.svelte'
-
+  const api = window.masil
+  let copied = $state(false)
+  let note = $state<string | null>(null)
 
   void appState.init()
+
+  const visit = $derived(appState.visitStatus)
+  const myBlogId = $derived(appState.settings?.myBlogId ?? null)
+  const postsToCheck = $derived(appState.settings?.replyCheckPosts ?? 3)
+  // "답방 확인 N분 전"이 그대로 멈춰 있지 않게 1분마다 다시 그린다
+  let now = $state(Date.now())
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 60_000)
+    return () => clearInterval(timer)
+  })
+
+  async function copyDiag(): Promise<void> {
+    if (!visit?.diag) return
+    try {
+      await navigator.clipboard.writeText(visit.diag)
+      copied = true
+      setTimeout(() => (copied = false), 2000)
+    } catch {
+      note = '복사하지 못했어요.'
+    }
+  }
 
   // ── 패널 폭 (끌어서 조절, 놓으면 저장) ──
   let left = $state(352)
@@ -67,18 +89,9 @@
 
   const tabs: { id: LeftTab; label: () => string }[] = [
     { id: 'today', label: () => '오늘 새 글' },
-    { id: 'visits', label: () => (appState.pendingVisitCount > 0 ? `답방 ${appState.pendingVisitCount}` : '답방') },
     { id: 'neighbors', label: () => `이웃 명단 ${appState.neighbors.length}` },
     { id: 'quiet', label: () => '오래 못 간 집' }
   ]
-
-  const summary = $derived.by(() => {
-    // 이웃마다 최근 글 하나로 센다
-    const total = appState.rollPosts.length
-    if (total === 0) return '새 글을 기다리는 중'
-    const visited = appState.rollPosts.filter((p) => p.status === 'commented' || p.status === 'skipped').length
-    return `새 글 올린 이웃 ${total}곳, 그중 ${visited}곳 다녀옴`
-  })
 </script>
 
 <div class="app" style:grid-template-columns={columns}>
@@ -87,7 +100,36 @@
   <aside class="page roll">
     <div class="roll-head">
       <h2>{formatRollDate()} 출석부</h2>
-      <p>{summary}</p>
+      <p class="counts">답방 {appState.pendingVisitCount}곳 남음 · 새 글 {appState.newPostCount}곳</p>
+      <div class="visit-check">
+        {#if visit?.running && visit.automatic}
+          <p class="status auto" role="status">답방 확인 중…</p>
+        {:else if visit?.running}
+          <p class="status" role="status">
+            내 글을 차례로 여는 중 <b>{visit.done}</b>/{visit.total || '?'}{#if visit.found > 0}, 읽은 댓글 {visit.found}개{/if}
+          </p>
+          <progress max={visit.total || 1} value={visit.done}></progress>
+          <button type="button" class="ghost" onclick={() => api.visits.cancel()}>그만하기</button>
+        {:else}
+          <p class="check-line">
+            <span>{visit?.lastAt ? `답방 확인: ${formatAgo(visit.lastAt, new Date(now))}` : '답방 확인 전'}</span>
+            <button type="button" class="ghost" disabled={!myBlogId} onclick={() => api.visits.scan()}>지금 확인</button>
+          </p>
+          {#if !myBlogId}
+            <p class="hint">설정의 "내 블로그"에서 블로그 ID를 먼저 찾아 주세요.</p>
+          {:else}
+            <p class="hint">내 최신 글 {postsToCheck}편의 댓글을 새 글 확인 때마다 저절로 살펴봐요. 네이버에 로그인해 두어야 해요.</p>
+          {/if}
+          {#if visit?.message && (!visit.automatic || (visit.failed ?? 0) > 0 || visit.diag)}<p class="msg" role="status">{visit.message}</p>{/if}
+          {#if note}<p class="msg" role="status">{note}</p>{/if}
+          {#if visit?.diag}
+            <p class="hint">
+              진단 정보에는 단계와 개수만 있고 이름, 블로그 ID, 댓글 내용은 없어요. 복사해서 개발자에게 보내 주세요.
+              <button type="button" class="ghost" onclick={copyDiag}>{copied ? '복사했어요' : '진단 정보 복사'}</button>
+            </p>
+          {/if}
+        {/if}
+      </div>
     </div>
     <div class="switch" role="tablist">
       {#each tabs as t (t.id)}
@@ -97,8 +139,6 @@
     <div class="scroll">
       {#if appState.leftTab === 'today'}
         <Roll />
-      {:else if appState.leftTab === 'visits'}
-        <ReturnVisits />
       {:else if appState.leftTab === 'neighbors'}
         <NeighborBook />
       {:else}
@@ -118,7 +158,7 @@
         <span class="body">마실 시작 <small>{appState.pendingCount > 0 ? `남은 ${appState.pendingCount}편` : '들를 글 없음'}</small></span>
         <span class="ferrule"></span><span class="eraser"></span>
       </button>
-      <p>답방할 집부터, 오래된 글부터 열어요.</p>
+      <p>출석부에 보이는 순서대로 열어요.</p>
     </div>
   </aside>
 
@@ -192,6 +232,63 @@
     margin: 4px 0 0;
     color: var(--graphite-soft);
     font-size: 12.5px;
+  }
+  .roll-head .counts {
+    color: var(--graphite);
+  }
+  .visit-check {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--graphite-soft);
+  }
+  .check-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .visit-check .hint {
+    margin: 4px 0 0;
+    line-height: 1.5;
+  }
+  .visit-check .msg {
+    margin: 4px 0 0;
+    color: var(--cover);
+    line-height: 1.5;
+  }
+  .visit-check .status {
+    margin: 0 0 4px;
+    font-size: 12.5px;
+    color: var(--graphite);
+  }
+  .visit-check .status b {
+    font-family: var(--font-head);
+    color: var(--pen-blue);
+  }
+  .visit-check .status.auto {
+    color: var(--graphite-soft);
+    font-weight: 400;
+  }
+  .visit-check progress {
+    width: 100%;
+    accent-color: var(--cover);
+  }
+  .ghost {
+    background: var(--paper);
+    border: 1px solid #bdbaae;
+    font-size: 12px;
+    padding: 1px 10px;
+    border-radius: 3px;
+    color: var(--graphite-soft);
+  }
+  .check-line .ghost {
+    margin-left: auto;
+  }
+  .visit-check .hint .ghost {
+    margin-left: 4px;
+  }
+  .ghost:disabled {
+    opacity: 0.5;
   }
   .switch {
     display: flex;

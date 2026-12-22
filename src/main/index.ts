@@ -6,7 +6,7 @@ import { blogHomeId } from '@shared/buddy'
 import { IPC } from '@shared/ipc'
 import { NAVER_PARTITION } from '@shared/policy'
 import { isQuietTime, summarizeNewPosts } from '@shared/schedule'
-import type { Post, Settings } from '@shared/types'
+import type { Post, ReturnVisitItem, Settings } from '@shared/types'
 import { toChromeUserAgent } from '@shared/user-agent'
 import { closeDb, getDb } from './db'
 import { registerIpc } from './ipc'
@@ -24,6 +24,8 @@ import { createTray, setTrayPending } from './tray'
 const isMac = process.platform === 'darwin'
 const COVER = '#2E5944' // 공책 표지 초록 (renderer tokens.css와 맞춘다)
 const START_HIDDEN_FLAG = '--hidden'
+/** 앱을 켠 뒤 첫 자동 답방 확인을 부르기까지 기다리는 시간 */
+const STARTUP_VISIT_DELAY_MS = 30_000
 
 let mainWindow: BrowserWindow | null = null
 let naverView: NaverView | null = null
@@ -32,6 +34,8 @@ let tray: Tray | null = null
 let checker: RssChecker | null = null
 let updater: Updater | null = null
 let quitting = false
+/** 앱을 켠 뒤 한 번 자동 답방 확인을 부르는 타이머 */
+let startupVisitTimer: NodeJS.Timeout | null = null
 /** "내 블로그 찾기"를 누른 뒤 블로그 홈 주소에 도착하기를 기다리는 중 (기한) */
 let findingMyBlogUntil = 0
 const MY_BLOG_URL = 'https://blog.naver.com/MyBlog.naver'
@@ -159,6 +163,27 @@ function notifyNewPosts(posts: Post[]): void {
   n.show()
 }
 
+/** 자동 답방 확인으로 새로 생긴 답방할 집 알림. 새 글 알림과 같은 방식으로 하나만 띄운다. */
+function notifyNewVisits(items: ReturnVisitItem[]): void {
+  dataChanged()
+  const settings = getSettings(getDb())
+  if (items.length === 0 || isQuietTime(new Date(), settings.quietHours) || !Notification.isSupported()) return
+  const call = (name: string): string => (name.endsWith('님') ? name : `${name} 님`)
+  const subject = (name: string): string => (name.endsWith('님') ? `${name}이` : `${name} 님이`)
+  const body =
+    items.length === 1
+      ? `${subject(items[0].name)} 내 글에 댓글을 남겼어요`
+      : `${call(items[0].name)} 외 ${items.length - 1}곳이 내 글에 댓글을 남겼어요`
+  const n = new Notification({
+    title: '답방할 집이 생겼어요',
+    body,
+    icon: resourcePath('icon-256.png'),
+    silent: false
+  })
+  n.on('click', () => showWindow())
+  n.show()
+}
+
 function applyLoginItem(s: Settings): void {
   if (!app.isPackaged) return // 개발 중에는 시작 프로그램에 등록하지 않는다
   app.setLoginItemSettings({ openAtLogin: s.launchAtLogin, args: [START_HIDDEN_FLAG] })
@@ -192,7 +217,11 @@ if (!app.requestSingleInstanceLock()) {
       replies: (s) => send(IPC.evReplies, s),
       commentsReport: (r) => visits.handleReport(r)
     })
-    const visits = new VisitorScan(db, () => naverView, { status: (s) => send(IPC.evVisitStatus, s), dataChanged })
+    const visits = new VisitorScan(db, () => mainWindow, {
+      status: (s) => send(IPC.evVisitStatus, s),
+      dataChanged,
+      newPendingVisits: notifyNewVisits
+    })
     const style = new StyleService(db, (s) => send(IPC.evStyle, s))
     const importer = new NeighborImport(
       db,
@@ -203,7 +232,8 @@ if (!app.requestSingleInstanceLock()) {
 
     checker = new RssChecker(db, {
       onStatus: (s) => send(IPC.evCheckStatus, s),
-      onNewPosts: notifyNewPosts
+      onNewPosts: notifyNewPosts,
+      onCycleFinished: () => void visits.runAutomatic()
     })
 
     updater = new Updater(
@@ -248,6 +278,9 @@ if (!app.requestSingleInstanceLock()) {
     checker.start()
     updater.start()
 
+    // 앱을 켠 뒤 한 번: 첫 RSS 확인이 오래 걸려도稍后 자동으로 답방을 확인한다.
+    startupVisitTimer = setTimeout(() => void visits.runAutomatic(), STARTUP_VISIT_DELAY_MS)
+
     app.on('activate', showWindow)
   })
 
@@ -255,6 +288,7 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true
     checker?.stop()
     updater?.stop()
+    if (startupVisitTimer) clearTimeout(startupVisitTimer)
   })
 
   app.on('will-quit', () => closeDb())

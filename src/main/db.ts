@@ -98,7 +98,7 @@ const MIGRATIONS: string[] = [
   -- 이미 블로그 제목과 다른 이름으로 바꿔 둔 이웃은 직접 고친 것으로 본다
   UPDATE neighbors SET nickname_custom = 1 WHERE nickname != COALESCE(blog_title, '') AND nickname != blog_id;
   `,
-  // 3: 내 글에 달린 댓글 (답방). "답방 갈 곳 찾아보기"나 내 글을 열었을 때 웹뷰에서 읽는다 (2026-11-17)
+  // 3: 내 글에 달린 댓글 (답방). 답방 확인이나 내 글을 열었을 때 웹뷰에서 읽는다 (2026-11-17)
   `
   CREATE TABLE visitor_comments (
     comment_no   TEXT PRIMARY KEY,

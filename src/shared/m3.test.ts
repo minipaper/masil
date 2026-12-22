@@ -126,20 +126,16 @@ describe('이웃 관리 화면에서 이웃 읽기', () => {
 })
 
 describe('마실 중 다음 글', () => {
-  it('들른 글은 빼고 가장 오래된 처리 전 글', () => {
-    const posts = [
-      post({ id: 1, status: 'read', publishedAt: '2026-11-15T00:00:00.000Z' }),
-      post({ id: 2, status: 'new', publishedAt: '2026-11-16T00:00:00.000Z' }),
+  it('출석부가 만든 순서에서 들른 글만 건너뛴다', () => {
+    // 순서는 roll.ts의 roundOrder가 답방 → 새 글 순으로 만든다
+    const order = [
       post({ id: 3, status: 'new', publishedAt: '2026-11-14T00:00:00.000Z' }),
-      post({ id: 4, status: 'commented', publishedAt: '2026-11-13T00:00:00.000Z' })
+      post({ id: 1, status: 'read', publishedAt: '2026-11-15T00:00:00.000Z' }),
+      post({ id: 2, status: 'new', publishedAt: '2026-11-16T00:00:00.000Z' })
     ]
-    expect(pickNextInRound(posts, [])?.id).toBe(3)
-    expect(pickNextInRound(posts, [3])?.id).toBe(1)
-    expect(pickNextInRound(posts, [3, 1, 2])).toBeNull()
-    // 답방할 집의 글이 먼저
-    const withVisitor = [...posts, post({ id: 5, blogId: 'visitor', status: 'new', publishedAt: '2026-11-17T00:00:00.000Z' })]
-    expect(pickNextInRound(withVisitor, [], new Set(['visitor']))?.id).toBe(5)
-    expect(pickNextInRound(withVisitor, [5], new Set(['visitor']))?.id).toBe(3)
+    expect(pickNextInRound(order, [])?.id).toBe(3)
+    expect(pickNextInRound(order, [3])?.id).toBe(1)
+    expect(pickNextInRound(order, [3, 1, 2])).toBeNull()
   })
 })
 

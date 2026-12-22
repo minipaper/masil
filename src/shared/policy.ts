@@ -15,6 +15,15 @@ export const REQUEST_DELAY_MS = { min: 3000, max: 6000 } as const
 /** 네이버 로그인 세션을 유지하는 persist 파티션. 비밀번호는 앱이 절대 다루지 않는다. */
 export const NAVER_PARTITION = 'persist:naver'
 
+/** 답방 자동 확인: 이 일수보다 새 글은 RSS 확인 주기마다 다시 본다. */
+export const VISIT_SCAN_FRESH_DAYS = 3
+
+/** 답방 자동 확인: 이 일수보다 오래된 글은 자동으로 보지 않는다 (수동 확인은 그대로). */
+export const VISIT_SCAN_MAX_AGE_DAYS = 14
+
+/** 답방 자동 확인: 3~14일 된 글은 이 간격으로만 다시 본다 (6시간). */
+export const VISIT_SCAN_MID_INTERVAL_MS = 6 * 60 * 60 * 1000
+
 /** 확인 주기 입력값을 정책 범위로 고정한다. */
 export function clampCheckInterval(minutes: number): number {
   if (!Number.isFinite(minutes)) return DEFAULT_CHECK_INTERVAL_MINUTES

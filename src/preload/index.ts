@@ -21,7 +21,8 @@ const api: MasilApi = {
     list: () => ipcRenderer.invoke(IPC.postsList),
     open: (id) => ipcRenderer.invoke(IPC.postsOpen, id),
     skip: (id) => ipcRenderer.invoke(IPC.postsSkip, id),
-    nextPending: (excludeId) => ipcRenderer.invoke(IPC.postsNextPending, excludeId)
+    nextPending: (excludeId) => ipcRenderer.invoke(IPC.postsNextPending, excludeId),
+    newestPerBlog: () => ipcRenderer.invoke(IPC.postsNewestPerBlog)
   },
   check: {
     now: () => ipcRenderer.invoke(IPC.checkNow),

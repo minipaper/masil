@@ -3,6 +3,7 @@ import type { RssItem } from '@shared/rss'
 import type { StyleGuide } from '@shared/style'
 import { NAME_SQL, baseName } from '@shared/neighbor-name'
 import { nextStatus, type PostEvent } from '@shared/post-state'
+import { ROLL_WINDOW_DAYS } from '@shared/roll'
 import type { Closeness, CommentRecord, DraftItem, Neighbor, NeighborPatch, Post, PostStatus, Speech } from '@shared/types'
 import type { DB } from './db'
 
@@ -201,19 +202,42 @@ function toPost(r: PostRow): Post {
 }
 
 /**
- * 출석부에 보여줄 글: 아직 들러야 하는 글 전부 + 최근 3일 안에 처리한 글.
+ * 출석부에 보여줄 글: 최근 ROLL_WINDOW_DAYS일 안에 올라온 남은 글 + 같은 기간에 처리한 글.
+ * 남은 글도 기간을 둬서, 오래 방치한 글이 "다른 새 글"로 쌓이지 않게 한다.
  * 최신 글이 위로.
  */
 export function listRollPosts(db: DB): Post[] {
-  const since = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString()
+  const since = new Date(Date.now() - ROLL_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString()
   return (
     db
       .prepare(
         `${POST_SELECT}
-         WHERE p.status IN ('new','read') OR (p.status IN ('commented','skipped') AND COALESCE(p.acted_at, p.discovered_at) >= ?)
+         WHERE (p.status IN ('new','read') AND COALESCE(p.published_at, p.discovered_at) >= ?)
+            OR (p.status IN ('commented','skipped') AND COALESCE(p.acted_at, p.discovered_at) >= ?)
          ORDER BY p.published_at DESC LIMIT 300`
       )
-      .all(since) as PostRow[]
+      .all(since, since) as PostRow[]
+  ).map(toPost)
+}
+
+/**
+ * 이웃(블로그)마다 답방 줄에서 열 글 하나.
+ * 남은 글이 있으면 가장 최근 남은 글, 없으면 가장 최근 글(old 포함).
+ */
+export function newestPostPerBlog(db: DB): Post[] {
+  return (
+    db
+      .prepare(
+        `${POST_SELECT}
+         WHERE p.id = (
+           SELECT p2.id FROM posts p2
+           WHERE p2.neighbor_id = p.neighbor_id
+           ORDER BY (p2.status IN ('new','read')) DESC, p2.published_at DESC, p2.id DESC
+           LIMIT 1
+         )
+         ORDER BY p.published_at DESC`
+      )
+      .all() as PostRow[]
   ).map(toPost)
 }
 
@@ -589,8 +613,9 @@ export function returnVisitInputs(db: DB, sinceIso: string): {
        FROM visitor_comments WHERE commented_at >= ?`
     )
     .all(sinceIso) as (VisitorComment & { postTitle: string })[]
+  // 등록 버튼을 누른 것만으로는 답방 완료가 아니다. 댓글 목록에서 등록이 확인된 것만 센다.
   const myComments = db
-    .prepare(`SELECT blog_id AS blogId, clicked_at AS at FROM comments WHERE status != 'failed' AND clicked_at >= ?`)
+    .prepare(`SELECT blog_id AS blogId, clicked_at AS at FROM comments WHERE status = 'confirmed' AND clicked_at >= ?`)
     .all(sinceIso) as { blogId: string; at: string }[]
   return { visitors, myComments }
 }

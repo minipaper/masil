@@ -9,6 +9,8 @@ interface CheckerEvents {
   onStatus: (s: CheckStatus) => void
   /** 확인 한 번이 끝났을 때 새로 들어온 글 (알림은 이걸로 하나만) */
   onNewPosts: (posts: Post[]) => void
+  /** 새 글이 없어도 확인 한 바퀴가 끝나면 부른다 (답방 자동 확인을 잇는다) */
+  onCycleFinished: () => void
 }
 
 /**
@@ -81,7 +83,11 @@ export class RssChecker {
       lastError: failures > 0 ? `${failures}곳을 확인하지 못했어요` : null
     })
     this.scheduleNext()
-    if (fresh.length > 0) this.events.onNewPosts(fresh)
+    try {
+      if (fresh.length > 0) this.events.onNewPosts(fresh)
+    } finally {
+      this.events.onCycleFinished()
+    }
   }
 
   private scheduleNext(): void {

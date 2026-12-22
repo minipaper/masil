@@ -3,6 +3,9 @@ import {
   DEFAULT_CHECK_INTERVAL_MINUTES,
   MIN_CHECK_INTERVAL_MINUTES,
   REQUEST_DELAY_MS,
+  VISIT_SCAN_FRESH_DAYS,
+  VISIT_SCAN_MAX_AGE_DAYS,
+  VISIT_SCAN_MID_INTERVAL_MS,
   clampCheckInterval,
   pickRequestDelay
 } from './policy'
@@ -27,6 +30,14 @@ describe('요청 지연', () => {
     expect(pickRequestDelay(() => 0)).toBe(REQUEST_DELAY_MS.min)
     expect(pickRequestDelay(() => 0.999999)).toBeLessThanOrEqual(REQUEST_DELAY_MS.max)
     expect(pickRequestDelay(() => 0.5)).toBe(4500)
+  })
+})
+
+describe('답방 자동 확인 주기', () => {
+  it('새 글 3일, 오래된 글 14일, 3~14일 글은 6시간 간격', () => {
+    expect(VISIT_SCAN_FRESH_DAYS).toBe(3)
+    expect(VISIT_SCAN_MAX_AGE_DAYS).toBe(14)
+    expect(VISIT_SCAN_MID_INTERVAL_MS).toBe(6 * 60 * 60 * 1000)
   })
 })
 

@@ -39,6 +39,8 @@ export interface MasilApi {
     skip(id: number): Promise<Post | null>
     /** 들러야 하는 글 중 가장 오래된 것 (excludeId 제외) */
     nextPending(excludeId?: number): Promise<Post | null>
+    /** 이웃(블로그)마다 답방 줄에서 열 글: 남은 글 우선, 없으면 가장 최근 글(old 포함) */
+    newestPerBlog(): Promise<Post[]>
   }
   check: {
     now(): Promise<void>
@@ -99,7 +101,7 @@ export interface MasilApi {
     status(): Promise<ImportProgress>
     onProgress(cb: (p: ImportProgress) => void): Unsubscribe
   }
-  /** 답방: 내 최신 글에 댓글 단 사람 찾기 (사용자가 눌렀을 때만 웹뷰로 내 글을 연다) */
+  /** 답방: 내 최신 글에 댓글 단 사람 찾기 (자동 확인은 숨은 웹뷰로, "지금 확인"은 사용자가 누를 때) */
   visits: {
     scan(): Promise<void>
     cancel(): Promise<void>

@@ -14,7 +14,7 @@ export const NAVER_FRAME = {
   submitResult: 'naverframe:submit-result',
   /** frame → main: 사용자가 공감 버튼을 눌렀다 ({blogId, logNo, liked}) */
   like: 'naverframe:like',
-  /** main → 모바일 댓글 화면: 댓글을 읽어 달라 (ScanCommentsRequest). "답방 갈 곳 찾아보기"를 눌렀을 때만. 아무것도 누르지 않는다 */
+  /** main → 모바일 댓글 화면: 댓글을 읽어 달라 (ScanCommentsRequest). 답방 확인(자동/수동)이 숨은 웹뷰로 연다. 아무것도 누르지 않는다 */
   scanComments: 'naverframe:scan-comments',
   /** frame → main: 읽은 댓글 (CommentsReport). 요청 응답이거나, 내 글을 지켜보다 댓글 목록이 바뀌었을 때 */
   comments: 'naverframe:comments',
@@ -43,7 +43,7 @@ export interface CommentsReport {
   comments: VisitorComment[]
   /** 토글에 적힌 댓글 수 (답글 포함). 모르면 null */
   total?: number | null
-  /** "답방 갈 곳 찾아보기"가 어디서 막혔는지 (이름, ID, 글 내용은 넣지 않는다) */
+  /** 답방 확인이 어디서 막혔는지 (이름, ID, 글 내용은 넣지 않는다) */
   diag?: ScanDiag
 }
 

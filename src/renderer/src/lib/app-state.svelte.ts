@@ -1,4 +1,4 @@
-import { latestPerNeighbor, type RollFilter, type RollSort } from '@shared/roll'
+import { buildRollView, normalizeRollSort, roundOrder, type RollFilter, type RollSort } from '@shared/roll'
 import { pickNextInRound, summarizeRound } from '@shared/round'
 import type {
   CheckStatus,
@@ -14,7 +14,7 @@ import type {
   VisitScanStatus
 } from '@shared/types'
 
-export type LeftTab = 'today' | 'visits' | 'neighbors' | 'quiet'
+export type LeftTab = 'today' | 'neighbors' | 'quiet'
 
 const api = window.masil
 
@@ -35,6 +35,15 @@ function remember(key: string, value: string): void {
   }
 }
 
+/** 예전 '답방 먼저' 정렬은 최신순으로 이어 간다 */
+function rememberedSort(): RollSort {
+  try {
+    return normalizeRollSort(localStorage.getItem('masil.rollSort'))
+  } catch {
+    return 'newest'
+  }
+}
+
 /** 앱 화면 전체가 공유하는 상태. main에서 오는 이벤트로 갱신된다. */
 class AppState {
   posts = $state<Post[]>([])
@@ -51,10 +60,12 @@ class AppState {
   /** 답방: 찾아보기 진행 상태, 답방할 집, 내 글의 답글 초안 */
   visitStatus = $state<VisitScanStatus | null>(null)
   returnVisits = $state<ReturnVisitItem[]>([])
+  /** 이웃(블로그)마다 답방 줄에서 열 글 (남은 글 우선, old 포함) */
+  newestPosts = $state<Post[]>([])
   replies = $state<RepliesState | null>(null)
   history = $state<CommentRecord[]>([])
   rollFilter = $state<RollFilter>(remembered<RollFilter>('masil.rollFilter', 'all', ['all', 'pending', 'visits', 'done']))
-  rollSort = $state<RollSort>(remembered<RollSort>('masil.rollSort', 'visits-first', ['visits-first', 'newest', 'oldest']))
+  rollSort = $state<RollSort>(rememberedSort())
   settingsOpen = $state(false)
   /** 이웃 가져오기 패널 (왼쪽) */
   importOpen = $state(false)
@@ -64,8 +75,17 @@ class AppState {
   /** 웹뷰를 가리는 이유들 (설정 창, 마실 끝 화면, 경계선 끌기) */
   private hideReasons = new Set<string>()
 
-  /** 이웃마다 가장 최근 글 하나. 출석부, 남은 글 수, 마실 모드가 모두 이것만 쓴다 (예전 글은 가린다) */
-  rollPosts = $derived(latestPerNeighbor(this.posts).map((r) => r.post))
+  /** 출석부: 답방 섹션, 새 글 섹션, 다녀옴 섹션과 칩 숫자를 한 번에 만든다 */
+  rollView = $derived(
+    buildRollView({
+      posts: this.posts,
+      visits: this.returnVisits,
+      newestPosts: this.newestPosts,
+      sort: this.rollSort
+    })
+  )
+  /** 마실 모드 순서: 답방 글(블로그 홈만 여는 줄은 제외) → 새 글 */
+  roundQueue = $derived(roundOrder(this.rollView))
   selectedPost = $derived(this.posts.find((p) => p.id === this.selectedPostId) ?? null)
   /** 오른쪽 패널의 이웃: 웹뷰에 열린 글의 이웃 → 출석부에서 고른 글의 이웃 순 */
   selectedNeighbor = $derived.by(() => {
@@ -81,18 +101,19 @@ class AppState {
     const id = this.currentPost?.neighborId ?? null
     return id == null ? null : (this.neighbors.find((n) => n.id === id) ?? null)
   })
-  /** 아직 답방하지 않은 집의 블로그 ID (도장, 출석부 정렬, 마실 순서에 쓴다) */
+  /** 아직 답방하지 않은 집의 블로그 ID (명단 도장과 마실 순서에 쓴다) */
   returnVisitIds = $derived(new Set(this.returnVisits.filter((r) => r.visitedAt === null).map((r) => r.blogId)))
   pendingVisitCount = $derived(this.returnVisits.filter((r) => r.visitedAt === null).length)
   /** 웹뷰에 열린 글이 내 글인지 (오른쪽에 답글 초안을 보여 준다) */
   isMyPost = $derived(!!this.currentPost && !!this.settings?.myBlogId && this.currentPost.blogId === this.settings.myBlogId)
   historyBlogId = $derived(this.currentPost?.blogId ?? this.selectedNeighbor?.blogId ?? null)
-  pendingCount = $derived(this.rollPosts.filter((p) => p.status === 'new' || p.status === 'read').length)
+  /** 머리말의 "새 글 M곳" (답방할 사람은 답방 섹션에 있으므로 빼고 센다) */
+  newPostCount = $derived(this.rollView.newRows.length)
+  /** 마실 시작 단추: 이번 순서에서 열 글 수 */
+  pendingCount = $derived(this.roundQueue.length)
   /** 지금 연 글을 뺀 나머지 들를 글 수 ("다음 글" 버튼용) */
   roundStats = $derived(this.round ? summarizeRound(this.posts, this.round.startedAt) : null)
-  pendingOthers = $derived(
-    this.rollPosts.filter((p) => (p.status === 'new' || p.status === 'read') && p.id !== this.selectedPostId).length
-  )
+  pendingOthers = $derived(this.roundQueue.filter((p) => p.id !== this.selectedPostId).length)
 
   async init(): Promise<void> {
     api.onDataChanged(() => void this.refresh())
@@ -194,7 +215,7 @@ class AppState {
   private async openRoundNext(): Promise<void> {
     const round = this.round
     if (!round) return
-    const next = pickNextInRound(this.rollPosts, round.visited, this.returnVisitIds)
+    const next = pickNextInRound(this.roundQueue, round.visited)
     if (!next) {
       this.setFinished(true)
       return
@@ -214,10 +235,16 @@ class AppState {
   }
 
   async refresh(): Promise<void> {
-    const [posts, neighbors, returnVisits] = await Promise.all([api.posts.list(), api.neighbors.list(), api.visits.list()])
+    const [posts, neighbors, returnVisits, newestPosts] = await Promise.all([
+      api.posts.list(),
+      api.neighbors.list(),
+      api.visits.list(),
+      api.posts.newestPerBlog()
+    ])
     this.posts = posts
     this.neighbors = neighbors
     this.returnVisits = returnVisits
+    this.newestPosts = newestPosts
   }
 
   async saveSettings(patch: Partial<Settings>): Promise<void> {
@@ -279,7 +306,7 @@ class AppState {
   /** 들러야 하는 글 중 가장 오래된 것을 연다 (마실 모드의 기본 동작) */
   async openNextPending(): Promise<boolean> {
     await this.refresh()
-    const next = pickNextInRound(this.rollPosts, this.selectedPostId == null ? [] : [this.selectedPostId], this.returnVisitIds)
+    const next = pickNextInRound(this.roundQueue, this.selectedPostId == null ? [] : [this.selectedPostId])
     if (!next) return false
     await this.openPost(next.id)
     return true

@@ -356,7 +356,7 @@
             내 최신 글 <input type="number" min={REPLY_CHECK_POSTS.min} max={REPLY_CHECK_POSTS.max} bind:value={form.replyCheckPosts} />편
           </span>
         </label>
-        <p class="hint">"답방 갈 곳 찾아보기"를 누르면 이만큼의 최신 글을 차례로 열어 댓글 단 분을 찾아요. 글마다 몇 초씩 쉬어서, 많을수록 오래 걸려요.</p>
+        <p class="hint">답방 확인 때 이만큼의 최신 글에서 댓글 단 분을 찾아요. 저절로 확인할 때는 3일 안 된 글은 새 글 확인 때마다, 14일 안 된 글은 6시간마다 보고, 그보다 오래된 글은 "지금 확인"을 눌렀을 때만 봐요.</p>
       </section>
 
       <section>

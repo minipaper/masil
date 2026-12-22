@@ -20,7 +20,7 @@ interface Events {
   dataChanged: () => void
   /** 내 글의 댓글과 답글 초안 */
   replies: (s: RepliesState | null) => void
-  /** 웹뷰가 읽어 보낸 내 글 댓글 ("답방 갈 곳 찾아보기" 응답 포함) */
+  /** 웹뷰가 읽어 보낸 내 글 댓글 (답방 확인 응답 포함) */
   commentsReport: (r: CommentsReport) => void
 }
 
@@ -83,7 +83,7 @@ export class PostSession {
       const ref = parsePostRef(e.senderFrame?.url ?? '')
       const myBlogId = getSettings(db).myBlogId
       if (!ref || !myBlogId || ref.blogId !== myBlogId || ref.logNo !== r.logNo) return
-      // "답방 갈 곳 찾아보기" 응답(requestId 있음)은 VisitorScan이 저장하고 새 댓글 수를 센다
+      // 답방 확인 응답(requestId 있음)은 VisitorScan이 저장하고 새 댓글 수를 센다
       if (!r.requestId && r.state === 'comments' && r.comments.length > 0) {
         const title = r.title || (this.content?.logNo === r.logNo ? this.content.title : '')
         if (repo.upsertVisitorComments(db, r.comments.map((c) => ({ ...c, postTitle: title }))) > 0) this.events.dataChanged()

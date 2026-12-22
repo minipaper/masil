@@ -73,6 +73,8 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle(IPC.postsList, () => repo.listRollPosts(db))
 
+  ipcMain.handle(IPC.postsNewestPerBlog, () => repo.newestPostPerBlog(db))
+
   ipcMain.handle(IPC.postsOpen, (_e, id: number) => ctx.openPost(id))
 
   ipcMain.handle(IPC.postsSkip, (_e, id: number) => {

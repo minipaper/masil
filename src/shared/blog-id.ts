@@ -70,7 +70,7 @@ export function postUrl(blogId: string, logNo: string): string {
   return `https://blog.naver.com/${blogId}/${logNo}`
 }
 
-/** 모바일 댓글 화면. 댓글 목록이 펼쳐진 채로 뜬다 ("답방 갈 곳 찾아보기"가 읽는다) */
+/** 모바일 댓글 화면. 댓글 목록이 펼쳐진 채로 뜬다 (답방 확인이 읽는다) */
 export function mobileCommentsUrl(blogId: string, logNo: string): string {
   return `https://m.blog.naver.com/PostView.naver?blogId=${encodeURIComponent(blogId)}&logNo=${logNo}&modal=comment`
 }
