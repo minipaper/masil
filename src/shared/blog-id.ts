@@ -66,6 +66,14 @@ export function parsePostRef(input: string): { blogId: string; logNo: string } |
   return blogId ? { blogId, logNo: second } : null
 }
 
+/**
+ * 댓글 상자(cbox)의 요소 id에서 글 번호를 읽는다. 예: "naverComment_201_224000000001_ct" (확인: 2026-12-24)
+ * 블로그 첫 화면(PostList)에는 글이 여러 편이라, 주소가 아니라 이 id로 어느 글의 댓글인지 안다.
+ */
+export function cboxLogNo(id: string): string | null {
+  return id.match(/^naverComment_\d+_(\d{6,})(?:_|$)/)?.[1] ?? null
+}
+
 export function postUrl(blogId: string, logNo: string): string {
   return `https://blog.naver.com/${blogId}/${logNo}`
 }

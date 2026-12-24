@@ -1,3 +1,5 @@
+import { isSameDay } from './format'
+
 /**
  * 답방 (docs/DECISIONS.md "답방").
  * 내 글에 댓글을 단 사람 중, 그 뒤로 내가 아직 그 사람 블로그에 댓글을 남기지 않은 사람을 "답방할 집"으로 본다.
@@ -132,6 +134,7 @@ export function sortReturnVisits<T extends ReturnVisit>(visits: readonly T[]): T
  * 답방 목록을 만든다.
  * - 최근 RETURN_VISIT_DAYS일 안에 내 글에 댓글을 단 사람은 모두 넣는다.
  * - 그 사람의 가장 최근 댓글 뒤로 내가 그 블로그에 댓글을 남겼으면 "답방 완료"(visitedAt). 목록에서 빼지 않는다 (2026-11-21).
+ * - 오늘 그 블로그에 댓글을 남겼으면, 그 뒤에 또 내 글에 댓글을 달았어도 오늘은 답방 완료다 (2026-12-24).
  * 답방할 집(아직)을 먼저, 그 안에서는 최근에 댓글 단 순서로.
  */
 export function pickReturnVisits(
@@ -176,7 +179,7 @@ export function pickReturnVisits(
   }
   for (const r of byBlog.values()) {
     const mine = lastMine.get(r.blogId)
-    r.visitedAt = mine && mine >= r.lastAt ? mine : null
+    r.visitedAt = mine && (mine >= r.lastAt || isSameDay(mine, now)) ? mine : null
   }
   return [...byBlog.values()].sort((a, b) => Number(a.visitedAt !== null) - Number(b.visitedAt !== null) || b.lastAt.localeCompare(a.lastAt))
 }

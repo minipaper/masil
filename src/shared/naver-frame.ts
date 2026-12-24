@@ -12,6 +12,8 @@ export const NAVER_FRAME = {
   submit: 'naverframe:submit',
   /** frame → main: 등록 후 댓글 목록에 나타났는지 (SubmitResult) */
   submitResult: 'naverframe:submit-result',
+  /** frame → main: 펼쳐진 댓글 목록에 있는 내 댓글 (MyCommentsReport). 읽기만 하고 내용은 보내지 않는다 */
+  myComments: 'naverframe:my-comments',
   /** frame → main: 사용자가 공감 버튼을 눌렀다 ({blogId, logNo, liked}) */
   like: 'naverframe:like',
   /** main → 모바일 댓글 화면: 댓글을 읽어 달라 (ScanCommentsRequest). 답방 확인(자동/수동)이 숨은 웹뷰로 연다. 아무것도 누르지 않는다 */
@@ -103,6 +105,11 @@ export interface SubmitResult {
   logNo: string
   text: string
   confirmed: boolean
+}
+
+export interface MyCommentsReport {
+  blogId: string
+  items: { commentNo: string; logNo: string; at: string }[]
 }
 
 export const FILL_MESSAGE: Record<FillOutcome | 'no-post' | 'timeout', string> = {

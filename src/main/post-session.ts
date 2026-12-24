@@ -1,5 +1,5 @@
 import { ipcMain, session, type IpcMainEvent, type WebContents, type WebFrameMain } from 'electron'
-import { NAVER_FRAME, FILL_MESSAGE, type CommentsReport, type FillResult, type SubmitClick, type SubmitResult } from '@shared/naver-frame'
+import { NAVER_FRAME, FILL_MESSAGE, type CommentsReport, type FillResult, type MyCommentsReport, type SubmitClick, type SubmitResult } from '@shared/naver-frame'
 import { parsePostRef } from '@shared/blog-id'
 import { NAVER_PARTITION } from '@shared/policy'
 import { REPLY_TONES, type DraftContext, type PostContent } from '@shared/prompt'
@@ -100,7 +100,11 @@ export class PostSession {
     listen<SubmitClick>(NAVER_FRAME.submit, (e, s) => {
       // 내 글에 단 답글은 댓글 기록(이웃에게 남긴 댓글)에 넣지 않는다
       if (!fromNaver(e) || !s?.text || this.isMine(s.blogId)) return
-      const title = this.content && keyOf(this.content.blogId, this.content.logNo) === keyOf(s.blogId, s.logNo) ? this.content.title : ''
+      // 블로그 첫 화면에서 남긴 댓글이면 열린 글(content)이 없다. 아는 글이면 저장된 제목을 쓴다
+      const title =
+        this.content && keyOf(this.content.blogId, this.content.logNo) === keyOf(s.blogId, s.logNo)
+          ? this.content.title
+          : (repo.findPostByLogNo(db, s.blogId, s.logNo)?.title ?? '')
       const filled = this.lastFilled.get(keyOf(s.blogId, s.logNo)) ?? null
       repo.insertPendingComment(db, {
         blogId: s.blogId,
@@ -123,6 +127,13 @@ export class PostSession {
         this.events.dataChanged()
         this.events.commentConfirmed(r.blogId, r.logNo)
       }
+      this.events.commentsChanged(r.blogId)
+    })
+
+    listen<MyCommentsReport>(NAVER_FRAME.myComments, (e, r) => {
+      if (!fromNaver(e) || !r?.blogId || this.isMine(r.blogId)) return
+      if (!repo.recordMyComments(db, r.blogId, r.items)) return
+      this.events.dataChanged()
       this.events.commentsChanged(r.blogId)
     })
 

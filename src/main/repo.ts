@@ -29,13 +29,17 @@ interface NeighborRow {
   etag: string | null
   last_modified: string | null
   last_comment_at: string | null
-  pending_count: number
 }
+
+/** 내가 다른 블로그에 남긴 댓글: 앱에서 등록이 확인된 것 + 댓글 목록에서 알아본 것 */
+const MY_COMMENTS = `(
+    SELECT blog_id, clicked_at AS at FROM comments WHERE status = 'confirmed'
+    UNION ALL SELECT blog_id, commented_at AS at FROM my_visits
+  )`
 
 const NEIGHBOR_SELECT = `
   SELECT n.*,
-    (SELECT MAX(c.clicked_at) FROM comments c WHERE c.blog_id = n.blog_id AND c.status != 'failed') AS last_comment_at,
-    (SELECT COUNT(*) FROM posts p WHERE p.neighbor_id = n.id AND p.status IN ('new','read')) AS pending_count
+    (SELECT MAX(c.at) FROM ${MY_COMMENTS} c WHERE c.blog_id = n.blog_id) AS last_comment_at
   FROM neighbors n`
 
 function toNeighbor(r: NeighborRow): Neighbor {
@@ -54,8 +58,7 @@ function toNeighbor(r: NeighborRow): Neighbor {
     createdAt: r.created_at,
     lastCheckedAt: r.last_checked_at,
     failCount: r.fail_count,
-    lastCommentAt: r.last_comment_at,
-    pendingCount: r.pending_count
+    lastCommentAt: r.last_comment_at
   }
 }
 
@@ -425,6 +428,45 @@ export function resolvePendingComment(db: DB, blogId: string, logNo: string, tex
   return toComment({ ...row, status: confirmed ? 'confirmed' : 'failed' })
 }
 
+/** 등록을 누른 뒤 이만큼 지나도 확인되지 않은 기록만 댓글 목록으로 확정한다 (그 전에는 등록 확인이 스스로 끝낸다) */
+const RESOLVE_AFTER_MS = 20_000
+/** 등록을 누른 시각과 네이버가 적은 댓글 시각이 이만큼 안이면 같은 댓글로 본다 */
+const SAME_COMMENT_MS = 5 * 60_000
+
+/**
+ * 댓글 목록에서 알아본 내 댓글을 적는다. 그 글은 "댓글 남김"이 되고, 확인되지 않고 남은 등록 기록도 확정한다.
+ * 바뀐 것이 있으면 true.
+ */
+export function recordMyComments(db: DB, blogId: string, items: { commentNo: string; logNo: string; at: string }[]): boolean {
+  let changed = false
+  const insert = db.prepare(`INSERT OR IGNORE INTO my_visits (comment_no, blog_id, log_no, commented_at) VALUES (?, ?, ?, ?)`)
+  const markPost = db.prepare(
+    `UPDATE posts SET status = 'commented', acted_at = ?
+     WHERE log_no = ? AND status != 'commented' AND neighbor_id = (SELECT id FROM neighbors WHERE blog_id = ?)`
+  )
+  const resolve = db.prepare(
+    `UPDATE comments SET status = 'confirmed', confirmed_at = ?
+     WHERE blog_id = ? AND log_no = ? AND status != 'confirmed' AND clicked_at BETWEEN ? AND ? AND clicked_at < ?`
+  )
+  const shift = (iso: string, ms: number): string => new Date(new Date(iso).getTime() + ms).toISOString()
+  db.transaction(() => {
+    for (const c of items) {
+      const settled = resolve.run(
+        now(),
+        blogId,
+        c.logNo,
+        shift(c.at, -SAME_COMMENT_MS),
+        shift(c.at, SAME_COMMENT_MS),
+        shift(now(), -RESOLVE_AFTER_MS)
+      ).changes
+      const added = insert.run(c.commentNo, blogId, c.logNo, c.at).changes
+      if (added > 0) markPost.run(c.at, c.logNo, blogId)
+      if (added > 0 || settled > 0) changed = true
+    }
+  })()
+  return changed
+}
+
 export function listCommentsForBlog(db: DB, blogId: string, limit = 30): CommentRecord[] {
   return (
     db
@@ -613,9 +655,9 @@ export function returnVisitInputs(db: DB, sinceIso: string): {
        FROM visitor_comments WHERE commented_at >= ?`
     )
     .all(sinceIso) as (VisitorComment & { postTitle: string })[]
-  // 등록 버튼을 누른 것만으로는 답방 완료가 아니다. 댓글 목록에서 등록이 확인된 것만 센다.
+  // 등록 버튼을 누른 것만으로는 답방 완료가 아니다. 댓글 목록에서 확인된 것만 센다.
   const myComments = db
-    .prepare(`SELECT blog_id AS blogId, clicked_at AS at FROM comments WHERE status = 'confirmed' AND clicked_at >= ?`)
+    .prepare(`SELECT blog_id AS blogId, at FROM ${MY_COMMENTS} WHERE at >= ?`)
     .all(sinceIso) as { blogId: string; at: string }[]
   return { visitors, myComments }
 }

@@ -17,10 +17,12 @@ import {
   type CommentsReport,
   type FillRequest,
   type FillResult,
+  type MyCommentsReport,
   type ReplyFillRequest,
   type ScanCommentsRequest,
   type ScanDiag
 } from '@shared/naver-frame'
+import { cboxLogNo, parseBlogId, parsePostRef } from '@shared/blog-id'
 import { blogHomeId } from '@shared/buddy'
 import { parseCommentInfo, toIso, type VisitorComment } from '@shared/visitors'
 import type { PostContent } from '@shared/prompt'
@@ -32,9 +34,11 @@ const isPostView = /\/PostView\.naver$/i.test(location.pathname) && location.hos
 const isMobileComments =
   /\/PostView\.naver$/i.test(location.pathname) && location.hostname === 'm.blog.naver.com' && new URLSearchParams(location.search).get('modal') === 'comment'
 
-const params = new URLSearchParams(location.search)
-const blogId = (params.get('blogId') ?? '').toLowerCase()
-const logNo = params.get('logNo') ?? ''
+const isBlogPage = location.hostname === 'blog.naver.com' || location.hostname === 'm.blog.naver.com'
+
+// "PostView.naver?blogId=…&logNo=…"와 "m.blog.naver.com/{id}/{logNo}" 모두. 첫 화면에는 글 번호가 없다
+const blogId = parseBlogId(location.href) ?? ''
+const logNo = parsePostRef(location.href)?.logNo ?? ''
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
@@ -277,31 +281,92 @@ function watchComments(): void {
   if (!document.querySelector(SEL.commentList)) report(null, document.querySelector(SEL.commentToggle(logNo)) ? 'closed' : 'none')
 }
 
-function countMatches(text: string): number {
+/** 이 요소가 속한 댓글 상자의 글 번호. 첫 화면(PostList)처럼 글이 여러 편이면 주소로는 알 수 없다 */
+function logNoOf(el: Element): string {
+  return cboxLogNo(el.closest(SEL.cbox)?.id ?? '') ?? logNo
+}
+
+function countMatches(root: ParentNode, text: string): number {
   const target = norm(text)
   let n = 0
-  for (const el of document.querySelectorAll<HTMLElement>(SEL.commentContents)) {
+  for (const el of root.querySelectorAll<HTMLElement>(SEL.commentContents)) {
     if (norm(el.innerText) === target) n++
   }
   return n
 }
 
+/** 펼쳐진 댓글 목록에 있는 내 댓글(답글 포함) */
+function readMine(root: ParentNode): MyCommentsReport['items'] {
+  const out: MyCommentsReport['items'] = []
+  for (const li of root.querySelectorAll<HTMLElement>(SEL.commentItem)) {
+    const info = parseCommentInfo(li.getAttribute('data-info'))
+    if (!info?.mine || info.deleted) continue
+    const at = toIso(info.regTime)
+    const post = logNoOf(li)
+    if (at && post) out.push({ commentNo: info.commentNo, logNo: post, at })
+  }
+  return out
+}
+
+/** 등록을 누른 시각과 새 댓글의 시각이 이만큼 안이면 방금 단 댓글로 본다 (PC 시계 오차 감안) */
+const JUST_NOW_MS = 10 * 60_000
+
 /** 사용자가 누른 등록을 감지만 한다. 기본 동작은 막지 않는다. */
 function onSubmitClick(button: Element): void {
+  const post = logNoOf(button)
+  if (!post) return
   const wrap = button.closest(SEL.commentWrite) ?? document
   const input = wrap.querySelector<HTMLElement>(SEL.commentInput) ?? findInput()
   const text = (input?.innerText ?? '').replace(/​/g, '').trim()
   if (!text) return
   const secretEl = wrap.querySelector<HTMLInputElement>(SEL.commentSecret)
   const secret = Boolean(secretEl?.checked)
-  const before = countMatches(text)
-  ipcRenderer.send(NAVER_FRAME.submit, { blogId, logNo, text, secret })
+  // 네이버가 등록 뒤 댓글 상자를 새로 그릴 수 있어서 매번 id로 다시 찾는다
+  const boxId = button.closest(SEL.cbox)?.id
+  const box = (): ParentNode => (boxId ? document.getElementById(boxId) : null) ?? document
+  const before = countMatches(box(), text)
+  const mineBefore = new Set(readMine(box()).map((c) => c.commentNo))
+  const clickedAt = Date.now()
+  ipcRenderer.send(NAVER_FRAME.submit, { blogId, logNo: post, text, secret })
 
-  // 댓글 목록에 같은 내용이 새로 나타나면 등록 확인
-  void (async () => {
-    const appeared = await waitFor(() => (countMatches(text) > before ? true : null), 15_000, 500)
-    ipcRenderer.send(NAVER_FRAME.submitResult, { blogId, logNo, text, confirmed: Boolean(appeared) })
-  })()
+  // 댓글 목록에 같은 내용이나 방금 단 내 댓글이 새로 나타나면 등록 확인.
+  // 내용만 보면 스티커나 줄바꿈 때문에 글자가 달라졌을 때 놓친다.
+  const appeared = (): boolean =>
+    countMatches(box(), text) > before ||
+    readMine(box()).some((c) => !mineBefore.has(c.commentNo) && Math.abs(new Date(c.at).getTime() - clickedAt) < JUST_NOW_MS)
+  let sent = false
+  const finish = (confirmed: boolean): void => {
+    if (sent) return
+    sent = true
+    window.removeEventListener('pagehide', onLeave)
+    ipcRenderer.send(NAVER_FRAME.submitResult, { blogId, logNo: post, text, confirmed })
+  }
+  // 등록하자마자 다른 글로 넘어가도 놓치지 않게 떠나기 직전에 한 번 더 본다
+  const onLeave = (): void => {
+    if (appeared()) finish(true)
+  }
+  window.addEventListener('pagehide', onLeave)
+  void waitFor(() => (appeared() ? true : null), 15_000, 500).then((ok) => finish(Boolean(ok)))
+}
+
+/**
+ * 사용자가 펼친 댓글 목록에 내 댓글이 있으면 알린다 (누르는 것, 새로 요청하는 것 없음).
+ * 휴대폰에서 단 댓글처럼 등록 감지를 거치지 않은 것도 "다녀옴"으로 치기 위해서다.
+ */
+function watchMine(): void {
+  const known = new Set<string>()
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const check = (): void => {
+    timer = null
+    const items = readMine(document).filter((c) => !known.has(c.commentNo))
+    if (items.length === 0) return
+    for (const c of items) known.add(c.commentNo)
+    ipcRenderer.send(NAVER_FRAME.myComments, { blogId, items } satisfies MyCommentsReport)
+  }
+  new MutationObserver(() => {
+    timer ??= setTimeout(check, 1000)
+  }).observe(document.body, { childList: true, subtree: true })
+  check()
 }
 
 function onLikeClick(): void {
@@ -309,15 +374,24 @@ function onLikeClick(): void {
   setTimeout(() => ipcRenderer.send(NAVER_FRAME.like, { blogId, logNo, liked: isLiked() }), 1500)
 }
 
+// 댓글은 글 화면(PostView)뿐 아니라 블로그 첫 화면(PostList)과 모바일 화면에서도 달 수 있다 (2026-12-24)
+if (isBlogPage && blogId && !isMobileComments) {
+  document.addEventListener(
+    'click',
+    (e) => {
+      const submit = e.target instanceof Element ? e.target.closest(SEL.commentSubmit) : null
+      if (submit) onSubmitClick(submit)
+    },
+    true
+  )
+  window.addEventListener('DOMContentLoaded', watchMine)
+}
+
 if (isPostView && blogId && logNo) {
   document.addEventListener(
     'click',
     (e) => {
-      const target = e.target instanceof Element ? e.target : null
-      if (!target) return
-      const submit = target.closest(SEL.commentSubmit)
-      if (submit) onSubmitClick(submit)
-      else if (target.closest(SEL.likeButton)) onLikeClick()
+      if (e.target instanceof Element && e.target.closest(SEL.likeButton)) onLikeClick()
     },
     true
   )

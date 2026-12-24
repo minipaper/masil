@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildRollSections,
   buildRollView,
-  latestPerNeighbor,
+  lastCommentMap,
   normalizeRollSort,
   pickVisitTarget,
-  rollCounts,
-  rollRows,
   roundOrder
 } from './roll'
+import { cboxLogNo } from './blog-id'
 import type { Post, ReturnVisitItem } from './types'
 import { groupReturnVisits, pickReturnVisits } from './visitors'
 
@@ -54,39 +54,62 @@ const posts = [
   post({ id: 5, blogId: 'cloud', neighborName: '구름', publishedAt: '2026-11-19T09:00:00.000Z' })
 ]
 
-describe('출석부 정리', () => {
-  it('이웃마다 가장 최근 글 하나만, 가린 글 수와 함께', () => {
-    const rows = latestPerNeighbor(posts)
-    expect(rows.map((r) => [r.post.id, r.more])).toEqual([
+// 이 PC 시각 기준 "오늘"을 쓰므로 시간대와 상관없게 로컬 시각으로 만든다
+const now = new Date(2026, 10, 21, 20, 0)
+const at = (day: number, hour: number): string => new Date(2026, 10, day, hour).toISOString()
+const none = new Map<string, string>()
+
+describe('출석부 정리: 이웃마다 한 번만 들른다', () => {
+  const ids = (rows: { post: Post }[]): number[] => rows.map((r) => r.post.id)
+
+  it('글이 몇 편이든 가장 최근 글 하나만, 가린 글 수와 함께', () => {
+    const { newRows, doneRows } = buildRollSections(posts, none, 'newest', now)
+    expect(newRows.map((r) => [r.post.id, r.more])).toEqual([
       [2, 2],
-      [4, 0],
       [5, 0]
     ])
+    expect(ids(doneRows)).toEqual([4])
   })
 
-  it('남은 글이 있으면 더 최근에 처리한 글이 있어도 남은 글을 고른다', () => {
-    const rows = latestPerNeighbor([
-      post({ id: 10, status: 'commented', publishedAt: '2026-11-22T00:00:00.000Z' }),
-      post({ id: 11, status: 'new', publishedAt: '2026-11-20T00:00:00.000Z' }),
-      post({ id: 12, status: 'read', publishedAt: '2026-11-21T00:00:00.000Z' }),
-      post({ id: 13, status: 'new', publishedAt: '2026-11-19T00:00:00.000Z' })
-    ])
-    // 가린 수는 남은 글 중 나머지(11, 13)만 센다. 처리한 글(10)은 세지 않는다
-    expect(rows.map((r) => [r.post.id, r.more])).toEqual([[12, 2]])
+  it('오늘 그 블로그에 댓글을 남겼으면 어느 글이었든, 그 뒤에 새 글이 올라와도 오늘은 다녀옴', () => {
+    const list = [
+      post({ id: 10, blogId: 'rain', publishedAt: at(21, 9) }),
+      post({ id: 11, blogId: 'rain', publishedAt: at(21, 15) }),
+      post({ id: 12, blogId: 'sky', publishedAt: at(21, 9) })
+    ]
+    const { newRows, doneRows } = buildRollSections(list, new Map([['rain', at(21, 12)]]), 'newest', now)
+    expect(ids(newRows)).toEqual([12])
+    expect(doneRows).toEqual([{ post: list[1], more: 0, commentedAt: at(21, 12) }])
   })
 
-  it('남은 글이 없으면 가장 최근에 처리한 글을 보이고 old는 내지 않는다', () => {
-    const rows = latestPerNeighbor([
-      post({ id: 20, status: 'old', publishedAt: '2026-11-22T00:00:00.000Z' }),
-      post({ id: 21, status: 'skipped', publishedAt: '2026-11-20T00:00:00.000Z' }),
-      post({ id: 22, status: 'commented', publishedAt: '2026-11-21T00:00:00.000Z' })
-    ])
-    expect(rows.map((r) => [r.post.id, r.more])).toEqual([[22, 0]])
+  it('다음 날에는 댓글을 남긴 뒤에 올라온 글만 새 글', () => {
+    const last = new Map([['rain', at(20, 12)]])
+    const before = post({ id: 20, blogId: 'rain', publishedAt: at(20, 9) })
+    const after = post({ id: 21, blogId: 'rain', publishedAt: at(20, 15) })
+    expect(buildRollSections([before, after], last, 'newest', now).newRows.map((r) => [r.post.id, r.more])).toEqual([[21, 0]])
+    const covered = buildRollSections([before], last, 'newest', now)
+    expect(covered.newRows).toEqual([])
+    expect(covered.doneRows).toEqual([{ post: before, more: 0, commentedAt: at(20, 12) }])
   })
 
-  it('최신순과 오래된순', () => {
-    expect(rollRows(posts, 'all', 'newest').map((r) => r.post.id)).toEqual([2, 4, 5])
-    expect(rollRows(posts, 'all', 'oldest').map((r) => r.post.id)).toEqual([5, 4, 2])
+  it('건너뛰면 그 이웃의 예전 글이 대신 올라오지 않고, 그 뒤에 올라온 글은 나온다', () => {
+    const skipped = post({ id: 30, blogId: 'rain', status: 'skipped', publishedAt: at(21, 9), actedAt: at(21, 10) })
+    const older = post({ id: 31, blogId: 'rain', publishedAt: at(20, 9) })
+    const newer = post({ id: 32, blogId: 'rain', publishedAt: at(21, 11) })
+    const first = buildRollSections([skipped, older], none, 'newest', now)
+    expect(first.newRows).toEqual([])
+    expect(first.doneRows).toEqual([{ post: skipped, more: 0, commentedAt: null }])
+    expect(ids(buildRollSections([skipped, older, newer], none, 'newest', now).newRows)).toEqual([32])
+  })
+
+  it('오래전에 남긴 댓글은 오늘 건너뛴 글에 댓글 표시를 붙이지 않는다', () => {
+    const skipped = post({ id: 40, blogId: 'rain', status: 'skipped', publishedAt: at(21, 9), actedAt: at(21, 10) })
+    expect(buildRollSections([skipped], new Map([['rain', at(1, 9)]]), 'newest', now).doneRows[0]?.commentedAt).toBeNull()
+  })
+
+  it('이미 본 글(old)은 내지 않고, 최신순과 오래된순으로 정렬한다', () => {
+    expect(buildRollSections([post({ status: 'old' })], none, 'newest', now)).toEqual({ newRows: [], doneRows: [] })
+    expect(ids(buildRollSections(posts, none, 'oldest', now).newRows)).toEqual([5, 2])
   })
 
   it('예전 답방 먼저 정렬은 최신순으로 이어 간다', () => {
@@ -95,11 +118,8 @@ describe('출석부 정리', () => {
     expect(normalizeRollSort(null)).toBe('newest')
   })
 
-  it('필터와 줄 수', () => {
-    expect(rollRows(posts, 'pending', 'newest').map((r) => r.post.id)).toEqual([2, 5])
-    expect(rollRows(posts, 'done', 'newest').map((r) => r.post.id)).toEqual([4])
-    expect(rollRows(posts, 'visits', 'newest', new Set(['cloud'])).map((r) => r.post.id)).toEqual([5])
-    expect(rollCounts(posts, new Set(['cloud']))).toEqual({ all: 3, pending: 2, visits: 1, done: 1 })
+  it('이웃 목록에서 블로그마다 마지막 댓글 시각', () => {
+    expect([...lastCommentMap([{ blogId: 'rain', lastCommentAt: at(21, 1) }, { blogId: 'sky', lastCommentAt: null }])]).toEqual([['rain', at(21, 1)]])
   })
 })
 
@@ -162,7 +182,7 @@ describe('합친 출석부', () => {
   const newestPosts = [rainPost, skyPost, cloudDone, sunDone]
 
   it('답방할 사람은 새 글 섹션에서 빼고, 다녀옴은 글과 답방 완료를 합친다', () => {
-    const view = buildRollView({ posts: [rainPost, skyPost, cloudDone, sunDone], visits, newestPosts, sort: 'newest' })
+    const view = buildRollView({ posts: [rainPost, skyPost, cloudDone, sunDone], visits, newestPosts, lastComments: none, sort: 'newest', now })
     expect(view.newRows.map((r) => r.post.blogId)).toEqual(['sky'])
     expect(view.doneEntries.map((e) => (e.kind === 'post' ? e.row.post.blogId : e.visit.blogId))).toEqual(['cloud', 'sun'])
     const sun = view.doneEntries.find((e) => e.kind === 'post' && e.row.post.blogId === 'sun')
@@ -170,7 +190,7 @@ describe('합친 출석부', () => {
   })
 
   it('칩 숫자: 남은 글 = 답방 + 새 글, 답방 = 30일 전부, 다녀옴 = 다녀옴 섹션', () => {
-    const view = buildRollView({ posts: [rainPost, skyPost, cloudDone, sunDone], visits, newestPosts, sort: 'newest' })
+    const view = buildRollView({ posts: [rainPost, skyPost, cloudDone, sunDone], visits, newestPosts, lastComments: none, sort: 'newest', now })
     expect(view.counts).toEqual({ all: 5, pending: 3, visits: 3, done: 2 })
   })
 
@@ -186,10 +206,56 @@ describe('합친 출석부', () => {
       posts: [rainPost],
       visits: [...visits, windVisit],
       newestPosts: [rainPost],
-      sort: 'newest'
+      lastComments: none,
+      sort: 'newest',
+      now
     })
     expect(view.counts.done).toBe(2)
     expect(view.doneEntries.at(-1)).toMatchObject({ kind: 'visit', visit: { blogId: 'wind' } })
+  })
+})
+
+describe('답방을 마친 사람 (2026-12-24)', () => {
+  const mine = new Map([['rain', at(21, 12)]])
+  const first = post({ id: 301, blogId: 'rain', status: 'commented', publishedAt: at(21, 9), actedAt: at(21, 12) })
+  const other = post({ id: 302, blogId: 'rain', publishedAt: at(20, 9) })
+  const visited = visit({ blogId: 'rain', name: '비', lastAt: at(21, 8), visitedAt: at(21, 12) })
+
+  it('오늘 답방했으면 그 사람의 다른 글이 새 글과 마실에 나오지 않는다', () => {
+    const view = buildRollView({ posts: [first, other], visits: [visited], newestPosts: [other], lastComments: mine, sort: 'newest', now })
+    expect(view.newRows).toEqual([])
+    expect(roundOrder(view)).toEqual([])
+    expect(view.doneEntries).toHaveLength(1)
+    expect(view.doneEntries[0]).toMatchObject({ kind: 'post', row: { post: { id: 301 } }, visit: { blogId: 'rain' } })
+  })
+
+  it('다음 날 새 글을 올리면 새 글에만 나오고 다녀옴에 겹치지 않는다', () => {
+    const next = post({ id: 303, blogId: 'rain', publishedAt: at(22, 9) })
+    const view = buildRollView({
+      posts: [first, other, next],
+      visits: [visited],
+      newestPosts: [next],
+      lastComments: mine,
+      sort: 'newest',
+      now: new Date(2026, 10, 22, 20)
+    })
+    expect(view.newRows.map((r) => r.post.id)).toEqual([303])
+    expect(view.doneEntries).toEqual([])
+  })
+
+  it('오늘 답방한 뒤 또 내 글에 댓글을 달아도 오늘은 완료, 다음 날 다시 답방할 집', () => {
+    const v = { commentNo: '1', logNo: '10', blogId: 'rain', nick: '비', at: at(21, 15), text: '', postTitle: '내 글' }
+    const c = [{ blogId: 'rain', at: at(21, 12) }]
+    expect(pickReturnVisits([v], c, 'me', now)[0]?.visitedAt).toBe(at(21, 12))
+    expect(pickReturnVisits([v], c, 'me', new Date(2026, 10, 22, 9))[0]?.visitedAt).toBeNull()
+  })
+})
+
+describe('댓글 상자 id에서 글 번호', () => {
+  it('첫 화면에 글이 여러 편이어도 어느 글의 댓글인지 안다', () => {
+    expect(cboxLogNo('naverComment_201_224000000001')).toBe('224000000001')
+    expect(cboxLogNo('naverComment_201_224000000001_ct')).toBe('224000000001')
+    expect(cboxLogNo('')).toBeNull()
   })
 })
 
@@ -224,7 +290,9 @@ describe('마실 모드 순서', () => {
       posts: [cloudNew, dawnNew],
       visits,
       newestPosts: [rainPending, skyOld],
-      sort: 'newest'
+      lastComments: none,
+      sort: 'newest',
+      now
     })
     // wind는 블로그 홈만 열므로 빼고, sky는 old 글이라도 글 대상이므로 넣는다
     expect(roundOrder(view).map((p) => p.id)).toEqual([201, 202, 204, 203])

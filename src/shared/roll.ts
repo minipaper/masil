@@ -1,4 +1,5 @@
-import type { Post, ReturnVisitItem } from './types'
+import { isSameDay } from './format'
+import type { Neighbor, Post, ReturnVisitItem } from './types'
 import { groupReturnVisits, sortReturnVisits, type ReturnVisitGroup } from './visitors'
 
 /** 출석부("오늘 새 글") 목록 (docs/DECISIONS.md "출석부 정리") */
@@ -29,6 +30,17 @@ export interface RollRow {
   post: Post
   /** 같은 이웃의 남은 글 중 가려 둔 글 수 */
   more: number
+  /** 이 글을 들른 것으로 치게 한, 그 블로그에 마지막으로 남긴 내 댓글 시각. 남은 글이면 null */
+  commentedAt: string | null
+}
+
+/** 블로그마다 내가 마지막으로 댓글을 남긴 시각 (어느 글이든, 어떤 길로 갔든) */
+export type LastCommentMap = ReadonlyMap<string, string>
+
+export function lastCommentMap(neighbors: readonly Pick<Neighbor, 'blogId' | 'lastCommentAt'>[]): LastCommentMap {
+  const map = new Map<string, string>()
+  for (const n of neighbors) if (n.lastCommentAt) map.set(n.blogId, n.lastCommentAt)
+  return map
 }
 
 export const isPending = (p: Post): boolean => p.status === 'new' || p.status === 'read'
@@ -42,86 +54,47 @@ function sortRows(rows: RollRow[], sort: RollSort): RollRow[] {
   return [...rows].sort(sort === 'oldest' ? (a, b) => -newest(a, b) : newest)
 }
 
-/**
- * 이웃마다 출석부 줄 하나.
- * - 남은 글이 있으면 가장 최근 남은 글. 가린 수는 나머지 남은 글 수.
- * - 없으면 가장 최근에 처리한 글(댓글·건너뜀). 'old'는 출석부에 내지 않는다.
- */
-export function latestPerNeighbor(posts: Post[]): RollRow[] {
-  const byBlog = new Map<string, { pending: Post[]; done: Post[] }>()
-  for (const p of posts) {
-    let entry = byBlog.get(p.blogId)
-    if (!entry) {
-      entry = { pending: [], done: [] }
-      byBlog.set(p.blogId, entry)
-    }
-    if (isPending(p)) entry.pending.push(p)
-    else if (isDone(p)) entry.done.push(p)
-  }
-  const rows: RollRow[] = []
-  for (const { pending, done } of byBlog.values()) {
-    if (pending.length > 0) {
-      const sorted = [...pending].sort(newestPost)
-      rows.push({ post: sorted[0]!, more: sorted.length - 1 })
-    } else if (done.length > 0) {
-      const sorted = [...done].sort(newestPost)
-      rows.push({ post: sorted[0]!, more: 0 })
-    }
-  }
-  return rows
-}
-
-function matches(p: Post, filter: RollFilter, visits: ReadonlySet<string>): boolean {
-  switch (filter) {
-    case 'pending':
-      return isPending(p)
-    case 'visits':
-      return visits.has(p.blogId)
-    case 'done':
-      return isDone(p)
-    default:
-      return true
-  }
-}
-
-/** 출석부에 보여 줄 줄: 이웃마다 하나, 거른 뒤 정렬 (답방 줄은 따로 만든다) */
-export function rollRows(
-  posts: Post[],
-  filter: RollFilter,
-  sort: RollSort,
-  visits: ReadonlySet<string> = new Set()
-): RollRow[] {
-  const rows = latestPerNeighbor(posts).filter((r) => matches(r.post, filter, visits))
-  return sortRows(rows, normalizeRollSort(sort))
-}
-
-/** 필터마다 줄 수 (글 줄만 세는 예전 방식. 합친 출석부 숫자는 buildRollView가 센다) */
-export function rollCounts(
-  posts: Post[],
-  visits: ReadonlySet<string> = new Set()
-): Record<RollFilter, number> {
-  const rows = latestPerNeighbor(posts)
-  const count = (f: RollFilter): number => rows.filter((r) => matches(r.post, f, visits)).length
-  return { all: rows.length, pending: count('pending'), visits: count('visits'), done: count('done') }
-}
+const maxIso = (values: readonly (string | null | undefined)[]): string =>
+  values.reduce<string>((max, v) => (v && v > max ? v : max), '')
 
 export interface RollSections {
-  /** "이웃 새 글": 남은 글. 답방할 사람은 빼고 정렬을 적용한다 */
+  /** "이웃 새 글": 이웃마다 가장 최근 글 하나 */
   newRows: RollRow[]
-  /** "다녀옴"의 글 줄. 답방할 사람은 뺀다 */
+  /** "다녀옴"의 글 줄: 이웃마다 하나 */
   doneRows: RollRow[]
 }
 
-export function buildRollSections(
-  posts: Post[],
-  pendingVisitIds: ReadonlySet<string>,
-  sort: RollSort
-): RollSections {
-  const rows = latestPerNeighbor(posts).filter((r) => !pendingVisitIds.has(r.post.blogId))
-  return {
-    newRows: sortRows(rows.filter((r) => isPending(r.post)), sort),
-    doneRows: sortRows(rows.filter((r) => isDone(r.post)), 'newest')
+/**
+ * 이웃마다 출석부 줄 하나 (2026-12-24). 글이 몇 편이든 이웃 하나는 한 번만 들른다.
+ * - 오늘 그 블로그에 댓글을 남겼으면(어느 글이든) 남은 글이 있어도 "다녀옴"이다.
+ * - 마지막으로 들른 때(댓글, 건너뜀)보다 먼저 올라온 글은 이미 들른 것으로 친다. 그 뒤에 올라온 글만 새 글이다.
+ * - 새 글은 가장 최근 것 하나만 보이고, 가린 수를 more에 적는다. 'old'는 내지 않는다.
+ */
+export function buildRollSections(posts: readonly Post[], lastComments: LastCommentMap, sort: RollSort, now: Date): RollSections {
+  const byBlog = new Map<string, Post[]>()
+  for (const p of posts) {
+    if (!isPending(p) && !isDone(p)) continue
+    const list = byBlog.get(p.blogId)
+    if (list) list.push(p)
+    else byBlog.set(p.blogId, [p])
   }
+  const newRows: RollRow[] = []
+  const doneRows: RollRow[] = []
+  for (const [blogId, list] of byBlog) {
+    const commented = lastComments.get(blogId) ?? null
+    const today = commented !== null && isSameDay(commented, now)
+    const done = list.filter(isDone)
+    const handledAt = maxIso([commented, ...done.map((p) => p.actedAt)])
+    const open = today ? [] : list.filter((p) => isPending(p) && p.publishedAt > handledAt).sort(newestPost)
+    if (open.length > 0) {
+      newRows.push({ post: open[0]!, more: open.length - 1, commentedAt: null })
+      continue
+    }
+    // 다녀온 글이 있으면 마지막에 다녀온 글을, 없으면(목록에 없는 글에 댓글을 남긴 경우) 가장 최근 글을 보인다
+    const post = [...done].sort((a, b) => (b.actedAt ?? '').localeCompare(a.actedAt ?? '') || newestPost(a, b))[0] ?? [...list].sort(newestPost)[0]!
+    doneRows.push({ post, more: 0, commentedAt: commented !== null && (today || commented >= post.publishedAt) ? commented : null })
+  }
+  return { newRows: sortRows(newRows, sort), doneRows: sortRows(doneRows, 'newest') }
 }
 
 /** 답방 줄을 눌렀을 때 열 곳 */
@@ -196,17 +169,25 @@ export function buildRollView({
   posts,
   visits,
   newestPosts,
-  sort
+  lastComments,
+  sort,
+  now = new Date()
 }: {
   posts: Post[]
   visits: ReturnVisitItem[]
   newestPosts: readonly Post[]
+  lastComments: LastCommentMap
   sort: RollSort
+  now?: Date
 }): RollView {
   const pendingVisits = sortReturnVisits(visits.filter((v) => v.visitedAt === null))
-  const completedVisits = visits.filter((v) => v.visitedAt !== null)
   const pendingIds = new Set(pendingVisits.map((v) => v.blogId))
-  const { newRows, doneRows } = buildRollSections(posts, pendingIds, normalizeRollSort(sort))
+  // 답방할 사람은 답방 부분에만 보인다
+  const rest = posts.filter((p) => !pendingIds.has(p.blogId))
+  const { newRows, doneRows } = buildRollSections(rest, lastComments, normalizeRollSort(sort), now)
+  // 답방한 뒤 새 글을 올린 사람은 "이웃 새 글"에만 보인다
+  const newIds = new Set(newRows.map((r) => r.post.blogId))
+  const completedVisits = visits.filter((v) => v.visitedAt !== null && !newIds.has(v.blogId))
   const doneEntries = buildDoneEntries(doneRows, completedVisits, newestPosts)
   const targets = new Map<string, VisitTarget>()
   for (const v of visits) targets.set(v.blogId, pickVisitTarget(v, newestPosts))

@@ -5,6 +5,8 @@ import { parsePostRef } from '@shared/blog-id'
 import { blogHomeId } from '@shared/buddy'
 import { IPC } from '@shared/ipc'
 import { NAVER_PARTITION } from '@shared/policy'
+import { buildRollView, lastCommentMap, roundOrder } from '@shared/roll'
+import { isSameDay } from '@shared/format'
 import { isQuietTime, summarizeNewPosts } from '@shared/schedule'
 import type { Post, ReturnVisitItem, Settings } from '@shared/types'
 import { toChromeUserAgent } from '@shared/user-agent'
@@ -32,6 +34,7 @@ let naverView: NaverView | null = null
 let postSession: PostSession | null = null
 let tray: Tray | null = null
 let checker: RssChecker | null = null
+let visitorScan: VisitorScan | null = null
 let updater: Updater | null = null
 let quitting = false
 /** 앱을 켠 뒤 한 번 자동 답방 확인을 부르는 타이머 */
@@ -105,7 +108,16 @@ function prepareNaverSession(): void {
 
 function refreshPending(): void {
   if (!tray) return
-  setTrayPending(tray, repo.listPendingOldestFirst(getDb()).length)
+  // 출석부, 마실 모드와 같은 규칙으로 센다
+  const db = getDb()
+  const view = buildRollView({
+    posts: repo.listRollPosts(db),
+    visits: visitorScan?.returnVisits() ?? [],
+    newestPosts: repo.newestPostPerBlog(db),
+    lastComments: lastCommentMap(repo.listNeighbors(db)),
+    sort: 'newest'
+  })
+  setTrayPending(tray, roundOrder(view).length)
 }
 
 function dataChanged(): void {
@@ -152,9 +164,12 @@ function notifyNewPosts(posts: Post[]): void {
   dataChanged()
   const settings = getSettings(getDb())
   if (isQuietTime(new Date(), settings.quietHours) || !Notification.isSupported()) return
-  const summary = summarizeNewPosts(posts.map((p) => p.neighborName))
+  // 오늘 이미 댓글을 남긴 이웃의 글은 출석부에 나오지 않으므로 알리지도 않는다
+  const last = lastCommentMap(repo.listNeighbors(getDb()))
+  const fresh = posts.filter((p) => !isSameDay(last.get(p.blogId) ?? ''))
+  const summary = summarizeNewPosts(fresh.map((p) => p.neighborName))
   if (!summary) return
-  const first = [...posts].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt))[0]
+  const first = [...fresh].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt))[0]
   const n = new Notification({ title: summary.title, body: summary.body, icon: resourcePath('icon-256.png'), silent: false })
   n.on('click', () => {
     showWindow()
@@ -217,11 +232,11 @@ if (!app.requestSingleInstanceLock()) {
       replies: (s) => send(IPC.evReplies, s),
       commentsReport: (r) => visits.handleReport(r)
     })
-    const visits = new VisitorScan(db, () => mainWindow, {
+    const visits = (visitorScan = new VisitorScan(db, () => mainWindow, {
       status: (s) => send(IPC.evVisitStatus, s),
       dataChanged,
       newPendingVisits: notifyNewVisits
-    })
+    }))
     const style = new StyleService(db, (s) => send(IPC.evStyle, s))
     const importer = new NeighborImport(
       db,

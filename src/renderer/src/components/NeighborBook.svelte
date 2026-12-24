@@ -28,7 +28,7 @@
   }
 
   function isQuiet(n: Neighbor): boolean {
-    return n.pendingCount > 0 && (!n.lastCommentAt || daysSince(n.lastCommentAt) > 30)
+    return appState.pendingNeighborIds.has(n.id) && (!n.lastCommentAt || daysSince(n.lastCommentAt) > 30)
   }
 
   async function add(e: SubmitEvent): Promise<void> {
@@ -109,7 +109,7 @@
             <span class="nm">{n.honorific || n.name}{#if appState.returnVisitIds.has(n.blogId)}<span class="visit" title="내 글에 댓글을 달아 준 이웃이에요">답방</span>{/if}</span>
             <span class="id">{n.blogId}{#if n.blogTitle && n.blogTitle !== n.name}, {n.blogTitle}{/if}{#if n.failCount > 0}<em> 확인 실패 {n.failCount}회</em>{/if}</span>
             <span class="last">
-              {formatLastComment(n.lastCommentAt)}{#if n.pendingCount > 0}, 들를 글 {n.pendingCount}편{/if}
+              {formatLastComment(n.lastCommentAt)}{#if appState.pendingNeighborIds.has(n.id)}, 들를 글 있음{/if}
             </span>
           </div>
           <div class="btns">

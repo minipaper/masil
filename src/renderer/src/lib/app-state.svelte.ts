@@ -1,4 +1,4 @@
-import { buildRollView, normalizeRollSort, roundOrder, type RollFilter, type RollSort } from '@shared/roll'
+import { buildRollView, lastCommentMap, normalizeRollSort, roundOrder, type RollFilter, type RollSort } from '@shared/roll'
 import { pickNextInRound, summarizeRound } from '@shared/round'
 import type {
   CheckStatus,
@@ -81,6 +81,7 @@ class AppState {
       posts: this.posts,
       visits: this.returnVisits,
       newestPosts: this.newestPosts,
+      lastComments: lastCommentMap(this.neighbors),
       sort: this.rollSort
     })
   )
@@ -111,6 +112,8 @@ class AppState {
   newPostCount = $derived(this.rollView.newRows.length)
   /** 마실 시작 단추: 이번 순서에서 열 글 수 */
   pendingCount = $derived(this.roundQueue.length)
+  /** 오늘 들를 글이 있는 이웃 (이웃 명단 표시용) */
+  pendingNeighborIds = $derived(new Set(this.roundQueue.map((p) => p.neighborId)))
   /** 지금 연 글을 뺀 나머지 들를 글 수 ("다음 글" 버튼용) */
   roundStats = $derived(this.round ? summarizeRound(this.posts, this.round.startedAt) : null)
   pendingOthers = $derived(this.roundQueue.filter((p) => p.id !== this.selectedPostId).length)

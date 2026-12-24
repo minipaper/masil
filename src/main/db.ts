@@ -112,6 +112,17 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX visitor_comments_blog ON visitor_comments(blog_id, commented_at);
   CREATE INDEX visitor_comments_post ON visitor_comments(log_no);
+  `,
+  // 4: 다른 블로그의 댓글 목록에서 알아본 내 댓글 (2026-12-24).
+  // 앱의 등록 감지를 거치지 않은 댓글(휴대폰 등)도 "다녀옴"으로 치려고 시각만 적는다. 내용은 저장하지 않는다.
+  `
+  CREATE TABLE my_visits (
+    comment_no   TEXT PRIMARY KEY,
+    blog_id      TEXT NOT NULL,
+    log_no       TEXT NOT NULL,
+    commented_at TEXT NOT NULL
+  );
+  CREATE INDEX my_visits_blog ON my_visits(blog_id, commented_at);
   `
 ]
 

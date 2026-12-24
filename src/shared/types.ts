@@ -29,10 +29,8 @@ export interface Neighbor {
   createdAt: string
   lastCheckedAt: string | null
   failCount: number
-  /** 이 이웃에게 마지막으로 댓글을 등록한 시각 */
+  /** 이 이웃 블로그에 마지막으로 댓글을 남긴 시각 (등록이 확인된 것) */
   lastCommentAt: string | null
-  /** 아직 처리하지 않은 새 글 수 */
-  pendingCount: number
 }
 
 export type NeighborPatch = Partial<Pick<Neighbor, 'nickname' | 'honorific' | 'speech' | 'closeness' | 'memo'>>

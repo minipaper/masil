@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { daysSince, formatAgo, formatPostTime } from '@shared/format'
+  import { daysSince, formatAgo, formatLastComment, formatPostTime } from '@shared/format'
   import {
     ROLL_FILTERS,
     ROLL_SORTS,
@@ -158,7 +158,7 @@
                     <button type="button" class="row-btn" onclick={() => appState.openPost(p.id)}>
                       <span class="nm">{p.neighborName}{#if late}<span class="late">{late}</span>{/if}</span>
                       <span class="pt">{p.title}</span>
-                      <span class="tm">{formatPostTime(p.publishedAt)}{#if more > 0}<span class="more" title="예전 글은 가리고 가장 최근 글만 보여 줘요">, 이 이웃의 다른 새 글 {more}편</span>{/if}</span>
+                      <span class="tm">{formatPostTime(p.publishedAt)}{#if more > 0}<span class="more" title="이웃마다 가장 최근 글 하나만 들러요. 댓글을 남기면 나머지도 들른 것으로 쳐요">, 이 이웃의 다른 새 글 {more}편</span>{/if}</span>
                     </button>
                   </td>
                   <td class="mark"><Mark kind={readKind(p)} label={p.status === 'skipped' ? '건너뜀' : readKind(p) === 'read' ? '읽음' : '아직'} /></td>
@@ -194,17 +194,18 @@
                 {#each view.doneEntries as e (e.kind === 'post' ? `p${e.row.post.id}` : `v${e.visit.blogId}`)}
                   {#if e.kind === 'post'}
                     {@const p = e.row.post}
+                    {@const commented = p.status === 'commented' || e.row.commentedAt !== null}
                     <tr class="done" class:current={p.id === appState.selectedPostId}>
                       <td class="who">
                         <button type="button" class="row-btn" onclick={() => appState.openPost(p.id)}>
-                          <span class="nm">{p.neighborName}{#if e.visit}<span class="done-badge">답방 완료</span>{/if}</span>
+                          <span class="nm">{p.neighborName}{#if e.visit}<span class="done-badge">답방 완료</span>{:else if e.row.commentedAt}<span class="done-badge">{formatLastComment(e.row.commentedAt)}</span>{/if}</span>
                           <span class="pt">{p.title}</span>
                           <span class="tm">{formatPostTime(p.publishedAt)}</span>
                         </button>
                       </td>
-                      <td class="mark"><Mark kind={readKind(p)} label={p.status === 'skipped' ? '건너뜀' : '읽음'} /></td>
+                      <td class="mark"><Mark kind={readKind(p)} label={p.status === 'skipped' ? '건너뜀' : readKind(p) === 'read' ? '읽음' : '아직'} /></td>
                       <td class="mark"><Mark kind={p.liked ? 'read' : 'none'} label={p.liked ? '공감함' : '아직'} /></td>
-                      <td class="mark"><Mark kind={p.status === 'commented' ? 'comment' : 'none'} label={p.status === 'commented' ? '댓글 남김' : '아직'} /></td>
+                      <td class="mark"><Mark kind={commented ? 'comment' : 'none'} label={commented ? '댓글 남김' : '아직'} /></td>
                     </tr>
                   {:else}
                     {@const v = e.visit}

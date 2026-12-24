@@ -23,6 +23,14 @@
     const timer = setInterval(() => (now = Date.now()), 60_000)
     return () => clearInterval(timer)
   })
+  // 날이 바뀌면 "오늘 댓글을 남긴 이웃"이 달라지므로 출석부를 다시 읽는다
+  const today = $derived(formatRollDate(new Date(now)))
+  let shownDay = formatRollDate()
+  $effect(() => {
+    if (today === shownDay) return
+    shownDay = today
+    void appState.refresh()
+  })
 
   async function copyDiag(): Promise<void> {
     if (!visit?.diag) return
@@ -99,7 +107,7 @@
 
   <aside class="page roll">
     <div class="roll-head">
-      <h2>{formatRollDate()} 출석부</h2>
+      <h2>{today} 출석부</h2>
       <p class="counts">답방 {appState.pendingVisitCount}곳 남음 · 새 글 {appState.newPostCount}곳</p>
       <div class="visit-check">
         {#if visit?.running && visit.automatic}

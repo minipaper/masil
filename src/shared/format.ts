@@ -4,6 +4,11 @@ function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 }
 
+/** 이 PC 시각으로 같은 날인가 */
+export function isSameDay(iso: string, now = new Date()): boolean {
+  return startOfDay(new Date(iso)) === startOfDay(now)
+}
+
 /** "오후 2:20" */
 export function formatClock(iso: string): string {
   const d = new Date(iso)
