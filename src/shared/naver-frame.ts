@@ -44,7 +44,11 @@ export const NAVER_FRAME = {
   /** main → frame: 지금 보이는 화면의 블로그 링크를 읽어 달라 (ScanPageLinksRequest) */
   scanPageLinks: 'naverframe:scan-page-links',
   /** frame → main: 읽은 링크 (BrowseLinksFound) */
-  browseLinksFound: 'naverframe:browse-links-found'
+  browseLinksFound: 'naverframe:browse-links-found',
+  /** main → frame: 열린이웃관리(BuddyListManage.naver) 한 쪽의 이웃 목록을 읽어 달라 */
+  scanBuddyManage: 'naverframe:scan-buddy-manage',
+  /** frame → main: 읽은 내 네이버 이웃 한 쪽 (BuddyManageResult) */
+  buddyManageResult: 'naverframe:buddy-manage-result'
 } as const
 
 export interface ScanCommentsRequest {
@@ -154,6 +158,19 @@ export interface BrowseLinksFound {
   requestId: string
   url: string
   links: { href: string; text: string }[]
+}
+
+export interface ScanBuddyManageRequest {
+  requestId: string
+  page: number
+}
+
+export interface BuddyManageResult {
+  requestId: string
+  page: number
+  total: number | null
+  login: boolean
+  items: { blogId: string; relation: string }[]
 }
 
 export interface FillRequest {

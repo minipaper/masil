@@ -91,6 +91,15 @@ export function mobileBuddyAddUrl(blogId: string): string {
   return `https://m.blog.naver.com/BuddyAddForm.naver?blogId=${encodeURIComponent(blogId)}`
 }
 
+/**
+ * 내 네이버 이웃 관리 화면 주소 (50명씩 페이지별 조회).
+ * 사용자가 "내 이웃 동기화"를 눌렀을 때만 보이는 웹뷰로 순차로 연다 (쪽 사이 3~6초 지연).
+ */
+export function buddyListManageUrl(myBlogId: string, page = 1): string {
+  const p = Math.max(1, Math.floor(page))
+  return `https://admin.blog.naver.com/BuddyListManage.naver?blogId=${encodeURIComponent(myBlogId)}&currentPage=${p}`
+}
+
 export function rssUrl(blogId: string): string {
   return `https://rss.blog.naver.com/${blogId}.xml`
 }

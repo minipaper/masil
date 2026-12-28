@@ -676,6 +676,7 @@ function toBuddyCandidate(r: BuddyCandidateRow): BuddyCandidateEntry {
 export function upsertBuddyCandidates(db: DB, items: BuddyCandidateInput[], myBlogId: string | null): number {
   const mine = myBlogId ?? ''
   const isNeighbor = db.prepare(`SELECT 1 FROM neighbors WHERE blog_id = ?`)
+  const isNaver = db.prepare(`SELECT 1 FROM naver_buddies WHERE blog_id = ?`)
   const exists = db.prepare(`SELECT 1 FROM buddy_candidates WHERE blog_id = ?`)
   const insert = db.prepare(
     `INSERT INTO buddy_candidates (blog_id, name, source, status, sample_comment, sample_post_title, discovered_at, updated_at)
@@ -694,7 +695,7 @@ export function upsertBuddyCandidates(db: DB, items: BuddyCandidateInput[], myBl
   db.transaction(() => {
     for (const item of items) {
       const blogId = item.blogId.trim().toLowerCase()
-      if (!blogId || blogId === mine || isNeighbor.get(blogId)) continue
+      if (!blogId || blogId === mine || isNeighbor.get(blogId) || isNaver.get(blogId)) continue
       if (!exists.get(blogId)) added++
       insert.run(
         blogId,
@@ -717,6 +718,7 @@ export function listBuddyCandidates(db: DB): BuddyCandidateEntry[] {
       `SELECT blog_id, name, source, status, note, sample_comment, sample_post_title, discovered_at, requested_at, updated_at
        FROM buddy_candidates
        WHERE blog_id NOT IN (SELECT blog_id FROM neighbors)
+         AND blog_id NOT IN (SELECT blog_id FROM naver_buddies)
        ORDER BY CASE status
          WHEN 'pending' THEN 0
          WHEN 'requested' THEN 1
@@ -757,9 +759,79 @@ export function deleteBuddyCandidate(db: DB, blogId: string): void {
   db.prepare(`DELETE FROM buddy_candidates WHERE blog_id = ?`).run(blogId)
 }
 
-/** 이웃 명단에 들어간 블로그는 후보에서 지운다 */
+/** 이웃 명단·내 네이버 이웃 제외 명단에 들어간 블로그는 후보에서 지운다 */
 export function pruneNeighborCandidates(db: DB): number {
-  return db.prepare(`DELETE FROM buddy_candidates WHERE blog_id IN (SELECT blog_id FROM neighbors)`).run().changes
+  return db
+    .prepare(
+      `DELETE FROM buddy_candidates
+       WHERE blog_id IN (SELECT blog_id FROM neighbors)
+          OR blog_id IN (SELECT blog_id FROM naver_buddies)`
+    )
+    .run().changes
+}
+
+// ───────── 내 네이버 이웃 제외 명단 (naver_buddies) ─────────
+
+export function isNaverBuddy(db: DB, blogId: string): boolean {
+  const id = blogId.trim().toLowerCase()
+  if (!id) return false
+  return db.prepare(`SELECT 1 FROM naver_buddies WHERE blog_id = ?`).get(id) !== undefined
+}
+
+export function naverBuddySyncStats(db: DB): { count: number; syncedAt: string | null } {
+  const row = db
+    .prepare(`SELECT COUNT(*) AS count, MAX(synced_at) AS syncedAt FROM naver_buddies`)
+    .get() as { count: number; syncedAt: string | null }
+  return { count: row.count, syncedAt: row.syncedAt ?? null }
+}
+
+/** 동기화 도중 읽은 쪽이나 "이미 추가한 이웃"을 저장하고 후보함에서 바로 뺀다 */
+export function upsertNaverBuddies(
+  db: DB,
+  items: { blogId: string; relation?: string }[]
+): { saved: number; pruned: number } {
+  const t = now()
+  const stmt = db.prepare(
+    `INSERT INTO naver_buddies (blog_id, relation, synced_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(blog_id) DO UPDATE SET
+       relation = CASE WHEN excluded.relation != '' THEN excluded.relation ELSE naver_buddies.relation END,
+       synced_at = excluded.synced_at`
+  )
+  let saved = 0
+  let pruned = 0
+  db.transaction(() => {
+    for (const item of items) {
+      const id = item.blogId.trim().toLowerCase()
+      if (!id) continue
+      stmt.run(id, (item.relation ?? '').trim().slice(0, 20), t)
+      saved++
+    }
+    pruned = pruneNeighborCandidates(db)
+  })()
+  return { saved, pruned }
+}
+
+/** 전체 동기화가 끝까지 완료됐을 때 목록을 최신 상태로 갈아 끼우고 후보함에서 뺀다 */
+export function replaceNaverBuddies(
+  db: DB,
+  items: { blogId: string; relation?: string }[]
+): { saved: number; pruned: number } {
+  const t = now()
+  const stmt = db.prepare(`INSERT OR REPLACE INTO naver_buddies (blog_id, relation, synced_at) VALUES (?, ?, ?)`)
+  let saved = 0
+  let pruned = 0
+  db.transaction(() => {
+    db.prepare(`DELETE FROM naver_buddies`).run()
+    for (const item of items) {
+      const id = item.blogId.trim().toLowerCase()
+      if (!id) continue
+      stmt.run(id, (item.relation ?? '').trim().slice(0, 20), t)
+      saved++
+    }
+    pruned = pruneNeighborCandidates(db)
+  })()
+  return { saved, pruned }
 }
 
 /**

@@ -69,7 +69,7 @@ export function isCollectableBrowseUrl(href: string): boolean {
   return true
 }
 
-export type BuddyAlertKind = 'already-requested' | 'unavailable' | 'limit-or-other'
+export type BuddyAlertKind = 'already-buddy' | 'already-requested' | 'unavailable' | 'limit-or-other'
 
 /** 네이버 서로이웃 신청 화면의 #_alertLayer 문구를 성격별로 분류한다 */
 export function classifyBuddyAlert(alert: string): BuddyAlertKind {
@@ -78,13 +78,24 @@ export function classifyBuddyAlert(alert: string): BuddyAlertKind {
   if (/하루|일일|초과|보안\s*문자|자동\s*입력|잠시\s*후|일시적/.test(text)) {
     return 'limit-or-other'
   }
-  if (/이미\s*(서로)?이웃\s*신청|신청\s*중|수락\s*대기|이미\s*서로이웃|이미\s*이웃/.test(text)) {
+  if (/이미\s*(서로)?이웃\s*신청|신청\s*중|수락\s*대기/.test(text)) {
     return 'already-requested'
+  }
+  if (/이미\s*(추가한|등록된)\s*(서로)?이웃|이미\s*(서로)?이웃/.test(text)) {
+    return 'already-buddy'
   }
   if (/제한하여|받지\s*않|신청하실\s*수\s*없|신청할\s*수\s*없|탈퇴|존재하지\s*않|비공개/.test(text)) {
     return 'unavailable'
   }
   return 'limit-or-other'
+}
+
+/** 열린이웃관리 화면의 "정렬된 이웃 502명" 문구에서 총 이웃 수를 읽는다 */
+export function parseBuddyManageTotal(text: string): number | null {
+  const m = text.match(/정렬된\s*이웃\s*([\d,]+)\s*명/)
+  if (!m) return null
+  const n = Number(m[1].replace(/,/g, ''))
+  return Number.isFinite(n) && n >= 0 ? n : null
 }
 
 /**

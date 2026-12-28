@@ -340,6 +340,18 @@ export type BuddyFillStatus =
   | 'unavailable'
   | 'error'
 
+/** 내 네이버 이웃 제외 명단 동기화 상태 */
+export interface BuddySyncState {
+  running: boolean
+  page: number
+  totalPages: number | null
+  collected: number
+  /** DB에 저장된 내 네이버 이웃 수 (후보 제외용) */
+  savedCount: number
+  syncedAt: string | null
+  message: string | null
+}
+
 /** 신청 도우미의 지금 상태 (renderer 안내 배너) */
 export interface BuddyAddState {
   running: boolean
@@ -357,4 +369,5 @@ export interface BuddyAddState {
   /** 연속 모드에서 지금 위치 (1부터) */
   position: { index: number; total: number } | null
   groups: BuddyGroup[]
+  sync: BuddySyncState
 }

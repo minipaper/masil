@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mobileBuddyAddUrl } from './blog-id'
+import { buddyListManageUrl, mobileBuddyAddUrl } from './blog-id'
 import {
   BUDDY_INVITE_MAX,
   DEFAULT_BUDDY_ADD,
@@ -8,7 +8,8 @@ import {
   classifyBuddyAlert,
   extractBlogCandidatesFromLinks,
   isCollectableBrowseUrl,
-  normalizeBuddyAdd
+  normalizeBuddyAdd,
+  parseBuddyManageTotal
 } from './buddy'
 
 describe('mobileBuddyAddUrl', () => {
@@ -126,9 +127,14 @@ describe('isCollectableBrowseUrl', () => {
 })
 
 describe('classifyBuddyAlert', () => {
+  it('이미 추가한 이웃을 구분한다', () => {
+    expect(classifyBuddyAlert('이미 추가한 이웃입니다. 확인')).toBe('already-buddy')
+    expect(classifyBuddyAlert('이미 이웃으로 추가되어 있습니다.')).toBe('already-buddy')
+    expect(classifyBuddyAlert('이미 등록된 이웃입니다.')).toBe('already-buddy')
+  })
   it('이미 신청한 경우를 구분한다', () => {
     expect(classifyBuddyAlert('이미 서로이웃 신청을 하셨습니다.')).toBe('already-requested')
-    expect(classifyBuddyAlert('이미 이웃으로 추가되어 있습니다.')).toBe('already-requested')
+    expect(classifyBuddyAlert('서로이웃 수락 대기 중입니다.')).toBe('already-requested')
   })
   it('상대방이 서이추를 제한한 경우를 구분한다', () => {
     expect(classifyBuddyAlert('상대방이 이웃 관계를 제한하여, 이웃/서로이웃을 신청하실 수 없습니다.')).toBe(
@@ -140,5 +146,21 @@ describe('classifyBuddyAlert', () => {
     expect(classifyBuddyAlert('하루에 신청 가능한 이웃수가 초과되었습니다.')).toBe('limit-or-other')
     expect(classifyBuddyAlert('자동 입력 방지 문자를 입력해 주세요.')).toBe('limit-or-other')
     expect(classifyBuddyAlert('')).toBe('limit-or-other')
+  })
+})
+
+describe('buddyListManageUrl & parseBuddyManageTotal', () => {
+  it('열린이웃관리 페이지 주소를 만든다', () => {
+    expect(buddyListManageUrl('myblog', 1)).toBe(
+      'https://admin.blog.naver.com/BuddyListManage.naver?blogId=myblog&currentPage=1'
+    )
+    expect(buddyListManageUrl('myblog', 11)).toBe(
+      'https://admin.blog.naver.com/BuddyListManage.naver?blogId=myblog&currentPage=11'
+    )
+  })
+  it('총 이웃 수를 읽는다', () => {
+    expect(parseBuddyManageTotal('정렬된 이웃 502명')).toBe(502)
+    expect(parseBuddyManageTotal('정렬된 이웃 1,234명')).toBe(1234)
+    expect(parseBuddyManageTotal('이웃 없음')).toBeNull()
   })
 })

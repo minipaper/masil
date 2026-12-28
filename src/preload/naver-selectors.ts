@@ -53,10 +53,13 @@ export const SEL = {
   commentContents: '.u_cbox_comment .u_cbox_contents',
 
   /**
-   * 이웃 관리 화면의 이웃 목록 영역 후보 (로그인 상태에서만 보여 아직 실제 구조를 확인하지 못했다).
+   * 이웃 관리 화면의 이웃 목록 영역 후보 (확인: 2026-12-28, admin.blog.naver.com/BuddyListManage.naver).
    * 못 찾으면 문서 전체의 블로그 링크를 읽고, 사용자가 목록에서 고르게 한다.
    */
   buddyList: ['#buddyListManageForm', '.buddy_list', '.list_buddy', '#buddylist', 'table.tbl_buddy', '.buddy_manage table'],
+  /** 열린이웃관리 표의 각 이웃 블로그 링크와 이웃 구분 칸 */
+  buddyManageLink: 'td.buddy a[href*="blog.naver.com"]',
+  buddyManageType: 'td.type',
 
   /**
    * 서로이웃 신청서 (모바일 AngularJS, 확인: 2026-12-28).

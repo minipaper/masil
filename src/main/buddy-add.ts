@@ -1,5 +1,5 @@
 import { ipcMain, type IpcMainEvent, type WebFrameMain } from 'electron'
-import { mobileBuddyAddUrl, parseBlogId } from '@shared/blog-id'
+import { buddyListManageUrl, mobileBuddyAddUrl, parseBlogId } from '@shared/blog-id'
 import { classifyBuddyAlert, extractBlogCandidatesFromLinks, isCollectableBrowseUrl } from '@shared/buddy'
 import {
   NAVER_FRAME,
@@ -7,6 +7,7 @@ import {
   type BuddyFormFillResult,
   type BuddyFormState,
   type BuddyFormSubmitResult,
+  type BuddyManageResult,
   type CommentersFound
 } from '@shared/naver-frame'
 import { pickRequestDelay } from '@shared/policy'
@@ -15,6 +16,7 @@ import type {
   BuddyCandidateEntry,
   BuddyCandidateStatus,
   BuddyGroup,
+  BuddySyncState,
   Settings
 } from '@shared/types'
 import type { DB } from './db'
@@ -58,7 +60,16 @@ export class BuddyAddController {
     alert: null,
     pendingCount: 0,
     position: null,
-    groups: []
+    groups: [],
+    sync: {
+      running: false,
+      page: 0,
+      totalPages: null,
+      collected: 0,
+      savedCount: 0,
+      syncedAt: null,
+      message: null
+    }
   }
   /** 연속 모드의 후보 순서 (시작할 때의 대기 후보) */
   private queue: string[] = []
@@ -73,12 +84,30 @@ export class BuddyAddController {
   private lastScanRequestId: string | null = null
   private manualScan: { requestId: string; added: number; resolve: (r: { ok: boolean; added: number; message: string }) => void; timer: NodeJS.Timeout } | null = null
   private autoCollect: boolean
+  /** 내 네이버 이웃 동기화 상태 */
+  private syncMyBlogId = ''
+  private syncWaitingPage: number | null = null
+  private syncRequestId: string | null = null
+  private syncTimer: NodeJS.Timeout | null = null
+  private syncTimeout: NodeJS.Timeout | null = null
+  private syncMap = new Map<string, string>()
+  private syncTotalPruned = 0
 
   constructor(private readonly deps: BuddyAddDeps) {
     this.autoCollect = getSettings(deps.db).buddyAdd.autoCollectBrowse
-    // 보이는 웹뷰가 새 문서를 다 읽었을 때도 한 번 담는다 (검색 결과처럼 늦게 그려지는 링크 대비)
+    // 보이는 웹뷰가 새 문서를 다 읽었을 때: 동기화 중이면 이웃 표를 읽고, 아니면 자동 담기를 수행한다
     deps.naver()?.webContents.on('did-stop-loading', () => {
-      if (this.autoCollect) this.scheduleScan(500)
+      if (this.state.sync.running && this.syncWaitingPage !== null) {
+        const page = this.syncWaitingPage
+        this.syncWaitingPage = null
+        this.clearSyncTimer()
+        this.syncTimer = setTimeout(() => {
+          this.syncTimer = null
+          this.requestSyncScan(page)
+        }, 450)
+        return
+      }
+      if (this.autoCollect && !this.state.sync.running) this.scheduleScan(500)
     })
     const listen = <T>(channel: string, fn: (e: IpcMainEvent, payload: T) => void): void => {
       ipcMain.on(channel, (e, payload: T) => {
@@ -102,6 +131,9 @@ export class BuddyAddController {
     listen<BrowseLinksFound>(NAVER_FRAME.browseLinksFound, (e, r) => {
       if (this.fromVisible(e)) this.onBrowseLinks(r)
     })
+    listen<BuddyManageResult>(NAVER_FRAME.buddyManageResult, (e, r) => {
+      if (this.fromVisible(e)) this.onBuddyManageResult(r)
+    })
   }
 
   private get db(): DB {
@@ -113,7 +145,16 @@ export class BuddyAddController {
   }
 
   getState(): BuddyAddState {
-    return { ...this.state, pendingCount: this.pendingCount() }
+    const stats = repo.naverBuddySyncStats(this.db)
+    return {
+      ...this.state,
+      pendingCount: this.pendingCount(),
+      sync: {
+        ...this.state.sync,
+        savedCount: stats.count,
+        syncedAt: stats.syncedAt
+      }
+    }
   }
 
   private pendingCount(): number {
@@ -138,8 +179,8 @@ export class BuddyAddController {
     if (!blogId) return { ok: false, message: '블로그 ID나 주소를 알아보지 못했어요.' }
     const settings = getSettings(this.db)
     if (settings.myBlogId === blogId) return { ok: false, message: '내 블로그는 후보에 넣지 않아요.' }
-    if (repo.findNeighborByBlogId(this.db, blogId)) {
-      return { ok: false, message: '이미 이웃 명단에 있는 블로그예요.' }
+    if (repo.findNeighborByBlogId(this.db, blogId) || repo.isNaverBuddy(this.db, blogId)) {
+      return { ok: false, message: '이미 이웃으로 등록된 블로그예요.' }
     }
     const existed = repo.getBuddyCandidate(this.db, blogId) !== null
     repo.upsertBuddyCandidates(this.db, [{ blogId, source: 'manual' }], settings.myBlogId)
@@ -153,8 +194,11 @@ export class BuddyAddController {
     if (!blogId) return { ok: false, message: '블로그 ID를 알아보지 못했어요.' }
     const settings = getSettings(this.db)
     if (settings.myBlogId === blogId) return { ok: false, message: '내 블로그는 신청할 수 없어요.' }
-    if (repo.findNeighborByBlogId(this.db, blogId)) {
-      return { ok: false, message: '이미 이웃 명단에 있는 블로그예요.' }
+    if (repo.findNeighborByBlogId(this.db, blogId) || repo.isNaverBuddy(this.db, blogId)) {
+      return { ok: false, message: '이미 이웃으로 등록된 블로그예요.' }
+    }
+    if (this.state.sync.running) {
+      return { ok: false, message: '내 네이버 이웃 동기화가 끝난 뒤 열어 주세요.' }
     }
     const naver = this.deps.naver()
     if (!naver) return { ok: false, message: '웹뷰가 아직 준비되지 않았어요.' }
@@ -187,6 +231,7 @@ export class BuddyAddController {
 
   /** "서이추 시작": 대기 후보를 하나씩 연다 */
   start(): void {
+    if (this.state.sync.running) return
     const pending = repo.listBuddyCandidates(this.db).filter((c) => c.status === 'pending')
     this.clearTimer()
     if (pending.length === 0) {
@@ -497,10 +542,17 @@ export class BuddyAddController {
     if (this.state.mode === 'continuous') this.advance(1500)
   }
 
-  /** 네이버 #_alertLayer 문구에 따라 이미 신청함/불가/한도 초과를 나눠 처리한다 */
+  /** 네이버 #_alertLayer 문구에 따라 이미 이웃/이미 신청함/불가/한도 초과를 나눠 처리한다 */
   private handleAlert(blogId: string, alert: string): void {
     const clean = alert.replace(/\s+/g, ' ').trim().slice(0, 120)
     const kind = classifyBuddyAlert(clean)
+    if (kind === 'already-buddy') {
+      // 이미 추가한 이웃은 내 네이버 이웃 제외 명단에 기록하고 후보함에서 바로 뺀다
+      repo.upsertNaverBuddies(this.db, [{ blogId, relation: '이웃' }])
+      this.setState({ status: 'alert', alert: clean, message: '이미 추가한 이웃이라 후보에서 뺐어요.' })
+      if (this.state.mode === 'continuous') this.advance(pickRequestDelay())
+      return
+    }
     if (kind === 'already-requested') {
       repo.updateBuddyCandidateStatus(this.db, blogId, 'requested', clean || '이미 신청함')
       this.setState({ status: 'alert', alert: clean, message: clean || '이미 서로이웃 신청한 블로그예요.' })
@@ -548,7 +600,12 @@ export class BuddyAddController {
     while (this.index < this.queue.length) {
       const blogId = this.queue[this.index]!
       const candidate = repo.getBuddyCandidate(this.db, blogId)
-      if (!candidate || candidate.status !== 'pending' || repo.findNeighborByBlogId(this.db, blogId)) {
+      if (
+        !candidate ||
+        candidate.status !== 'pending' ||
+        repo.findNeighborByBlogId(this.db, blogId) ||
+        repo.isNaverBuddy(this.db, blogId)
+      ) {
         this.index++
         continue
       }
@@ -595,6 +652,162 @@ export class BuddyAddController {
   private clearTimer(): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+  }
+
+  // ── 내 네이버 이웃 제외 명단 동기화 (BuddyListManage.naver) ──
+
+  private setSync(patch: Partial<BuddySyncState>): void {
+    this.state = { ...this.state, sync: { ...this.state.sync, ...patch } }
+    this.emit()
+  }
+
+  private clearSyncTimer(): void {
+    if (this.syncTimer) clearTimeout(this.syncTimer)
+    this.syncTimer = null
+  }
+
+  private clearSyncTimeout(): void {
+    if (this.syncTimeout) clearTimeout(this.syncTimeout)
+    this.syncTimeout = null
+  }
+
+  /** 사용자가 "내 이웃 동기화"를 눌렀을 때 열린이웃관리 페이지를 한 쪽씩(3~6초 간격) 읽어 후보에서 제외한다 */
+  startSync(): { ok: boolean; message: string } {
+    if (this.state.sync.running) return { ok: true, message: '이미 동기화 중이에요.' }
+    const myBlogId = getSettings(this.db).myBlogId
+    if (!myBlogId) {
+      const msg = '먼저 이웃 명단의 "가져오기" 또는 설정에서 내 블로그 ID를 연결해 주세요.'
+      this.setSync({ running: false, message: msg })
+      return { ok: false, message: msg }
+    }
+    const naver = this.deps.naver()
+    if (!naver || naver.webContents.isDestroyed()) {
+      return { ok: false, message: '웹뷰가 아직 준비되지 않았어요.' }
+    }
+    // 서이추 진행 중이었다면 충돌하지 않게 멈춘다
+    if (this.state.running) this.stop()
+    this.clearSyncTimer()
+    this.clearSyncTimeout()
+    this.syncMyBlogId = myBlogId
+    this.syncMap = new Map()
+    this.syncTotalPruned = 0
+    this.syncRequestId = null
+    this.setSync({
+      running: true,
+      page: 1,
+      totalPages: null,
+      collected: 0,
+      message: '내 이웃 목록 1쪽을 여는 중…'
+    })
+    this.loadSyncPage(1)
+    return { ok: true, message: '' }
+  }
+
+  stopSync(): void {
+    if (!this.state.sync.running) return
+    this.clearSyncTimer()
+    this.clearSyncTimeout()
+    this.syncWaitingPage = null
+    this.syncRequestId = null
+    const n = this.syncMap.size
+    this.setSync({
+      running: false,
+      message: n > 0 ? `동기화를 멈췄어요. 지금까지 읽은 ${n}명은 후보에서 제외됐어요.` : '동기화를 멈췄어요.'
+    })
+  }
+
+  private loadSyncPage(page: number): void {
+    if (!this.state.sync.running) return
+    const naver = this.deps.naver()
+    if (!naver || naver.webContents.isDestroyed()) {
+      this.stopSync()
+      return
+    }
+    this.syncWaitingPage = page
+    this.syncRequestId = null
+    const totalPages = this.state.sync.totalPages
+    this.setSync({
+      page,
+      message: totalPages ? `${totalPages}쪽 중 ${page}쪽을 여는 중…` : `${page}쪽을 여는 중…`
+    })
+    this.clearSyncTimeout()
+    this.syncTimeout = setTimeout(() => {
+      if (!this.state.sync.running) return
+      this.syncWaitingPage = null
+      this.syncRequestId = null
+      this.setSync({
+        running: false,
+        message: '이웃 목록 화면이 응답하지 않아 멈췄어요. 잠시 뒤 다시 시도해 주세요.'
+      })
+    }, 15_000)
+    naver.load(buddyListManageUrl(this.syncMyBlogId, page))
+  }
+
+  private requestSyncScan(page: number): void {
+    if (!this.state.sync.running) return
+    const naver = this.deps.naver()
+    if (!naver || naver.webContents.isDestroyed()) {
+      this.stopSync()
+      return
+    }
+    const requestId = `sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    this.syncRequestId = requestId
+    try {
+      naver.webContents.mainFrame.send(NAVER_FRAME.scanBuddyManage, { requestId, page })
+    } catch {
+      this.setSync({ running: false, message: '이웃 목록을 읽지 못했어요. 다시 시도해 주세요.' })
+    }
+  }
+
+  private onBuddyManageResult(r: BuddyManageResult): void {
+    if (!this.state.sync.running || r.requestId !== this.syncRequestId) return
+    this.clearSyncTimeout()
+    this.syncRequestId = null
+    if (r.login) {
+      this.setSync({
+        running: false,
+        message: '네이버 로그인이 필요해요. 가운데 화면에서 로그인한 뒤 다시 눌러 주세요.'
+      })
+      return
+    }
+    for (const item of r.items) {
+      if (item.blogId) this.syncMap.set(item.blogId.toLowerCase(), item.relation)
+    }
+    if (r.items.length > 0) {
+      const { pruned } = repo.upsertNaverBuddies(this.db, r.items)
+      this.syncTotalPruned += pruned
+    }
+    const totalPages =
+      r.total !== null ? Math.max(1, Math.ceil(r.total / 50)) : this.state.sync.totalPages
+    const done = r.items.length === 0 || (totalPages !== null && r.page >= totalPages) || r.page >= 200
+    if (done) {
+      if (this.syncMap.size > 0 || r.total === 0) {
+        const all = [...this.syncMap.entries()].map(([blogId, relation]) => ({ blogId, relation }))
+        const { pruned } = repo.replaceNaverBuddies(this.db, all)
+        this.syncTotalPruned += pruned
+      }
+      const prunedNote = this.syncTotalPruned > 0 ? ` (후보함에서 ${this.syncTotalPruned}명 제외)` : ''
+      this.setSync({
+        running: false,
+        page: r.page,
+        totalPages,
+        collected: this.syncMap.size,
+        message: `내 네이버 이웃 ${this.syncMap.size}명을 동기화했어요.${prunedNote}`
+      })
+      return
+    }
+    this.setSync({
+      page: r.page,
+      totalPages,
+      collected: this.syncMap.size,
+      message: `${totalPages ? `${totalPages}쪽 중 ` : ''}${r.page}쪽 완료 (${this.syncMap.size}명) · 다음 쪽 준비 중…`
+    })
+    // 네이버 서버를 아끼기 위해 쪽 사이에 3~6초 랜덤 지연을 둔다 (원칙 2)
+    this.clearSyncTimer()
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null
+      this.loadSyncPage(r.page + 1)
+    }, pickRequestDelay())
   }
 
   /** 신청서를 열 때 읽은 그룹 목록을 설정에 저장한다 (다음 신청부터 드롭다운으로 고를 수 있게) */

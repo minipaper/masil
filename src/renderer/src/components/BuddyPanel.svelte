@@ -24,6 +24,7 @@
   let initialized = false
 
   const buddy = $derived(appState.buddy)
+  const sync = $derived(appState.buddy?.sync ?? null)
   const groups = $derived(appState.settings?.buddyAdd?.knownGroups ?? [])
   const autoCollectSaved = $derived(appState.settings?.buddyAdd?.autoCollectBrowse ?? false)
   const pendingCount = $derived(appState.buddyPendingCount)
@@ -131,6 +132,11 @@
     await api.buddy.remove(c.blogId)
     await appState.refreshBuddy()
   }
+
+  async function startSync(): Promise<void> {
+    const res = await api.buddy.syncStart()
+    if (!res.ok && res.message) note = { kind: 'error', text: res.message }
+  }
 </script>
 
 <section class="buddy" aria-labelledby="buddy-title">
@@ -145,10 +151,45 @@
     {#if buddy?.running}
       <button type="button" class="stop" onclick={() => api.buddy.stop()}>중지</button>
     {:else}
-      <button type="button" class="start" disabled={pendingCount === 0} onclick={() => api.buddy.start()}>
+      <button
+        type="button"
+        class="start"
+        disabled={pendingCount === 0 || Boolean(sync?.running)}
+        onclick={() => api.buddy.start()}
+      >
         서이추 시작
       </button>
     {/if}
+  </div>
+
+  <div class="sync-box">
+    <div class="sync-row">
+      <div class="sync-info">
+        <span class="sync-title">
+          {#if sync && sync.savedCount > 0}
+            내 네이버 이웃 <b>{sync.savedCount}명</b> 제외 중
+          {:else}
+            내 네이버 이웃 목록 미동기화
+          {/if}
+        </span>
+        <span class="sync-sub">
+          {#if sync?.message}
+            {sync.message}
+          {:else if sync && sync.savedCount > 0}
+            이미 추가한 이웃은 후보에서 미리 빠져요.
+          {:else}
+            먼저 동기화하면 이미 추가한 이웃을 후보에서 걸러내요.
+          {/if}
+        </span>
+      </div>
+      {#if sync?.running}
+        <button type="button" class="sync-stop" onclick={() => api.buddy.syncStop()}>중지</button>
+      {:else}
+        <button type="button" class="sync-btn" onclick={startSync}>
+          {sync && sync.savedCount > 0 ? '다시 동기화' : '내 이웃 동기화'}
+        </button>
+      {/if}
+    </div>
   </div>
 
   {#if note}<p class="note" class:error={note.kind === 'error'} role="status">{note.text}</p>{/if}
@@ -348,6 +389,52 @@
   .start:disabled {
     opacity: 0.5;
     cursor: default;
+  }
+  .sync-box {
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: var(--desk);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+  }
+  .sync-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sync-info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sync-title {
+    font-size: 12.5px;
+    color: var(--graphite);
+  }
+  .sync-sub {
+    font-size: 11.5px;
+    color: var(--graphite-soft);
+    line-height: 1.4;
+  }
+  .sync-btn,
+  .sync-stop {
+    flex: none;
+    border-radius: 3px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .sync-btn {
+    background: var(--paper);
+    border: 1px solid var(--cover);
+    color: var(--cover);
+  }
+  .sync-stop {
+    background: var(--margin);
+    border: 0;
+    color: var(--cover-ink);
   }
   .note {
     margin: 8px 0 0;

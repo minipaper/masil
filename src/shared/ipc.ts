@@ -55,6 +55,8 @@ export const IPC = {
   buddySetStatus: 'buddy:setStatus',
   buddyRemove: 'buddy:remove',
   buddyScanPage: 'buddy:scan-page',
+  buddySyncStart: 'buddy:sync-start',
+  buddySyncStop: 'buddy:sync-stop',
   buddyState: 'buddy:state',
   dataExport: 'data:export',
   dataImport: 'data:import',

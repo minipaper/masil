@@ -188,6 +188,8 @@ export function registerIpc(ctx: Ctx): void {
   })
   ipcMain.handle(IPC.buddyRemove, (_e, blogId: string) => ctx.buddy.remove(String(blogId ?? '')))
   ipcMain.handle(IPC.buddyScanPage, () => ctx.buddy.scanNow())
+  ipcMain.handle(IPC.buddySyncStart, () => ctx.buddy.startSync())
+  ipcMain.handle(IPC.buddySyncStop, () => ctx.buddy.stopSync())
   ipcMain.handle(IPC.buddyState, () => ctx.buddy.getState())
 
   // ── 백업 ──

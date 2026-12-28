@@ -135,6 +135,9 @@ export interface MasilApi {
     setStatus(blogId: string, status: BuddyCandidateStatus, note?: string): Promise<void>
     remove(blogId: string): Promise<void>
     scanPage(): Promise<{ ok: boolean; added: number; message: string }>
+    /** 내 네이버 이웃 목록을 순차로 읽어 서이추 후보에서 미리 제외한다 */
+    syncStart(): Promise<{ ok: boolean; message: string }>
+    syncStop(): Promise<void>
     state(): Promise<BuddyAddState>
     onState(cb: (s: BuddyAddState) => void): Unsubscribe
   }

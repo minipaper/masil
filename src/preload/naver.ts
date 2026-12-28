@@ -19,6 +19,7 @@ import {
   type BuddyFormFillResult,
   type BuddyFormState,
   type BuddyFormSubmitResult,
+  type BuddyManageResult,
   type BuddyScanResult,
   type CommentersFound,
   type CommentsReport,
@@ -26,12 +27,13 @@ import {
   type FillResult,
   type MyCommentsReport,
   type ReplyFillRequest,
+  type ScanBuddyManageRequest,
   type ScanCommentsRequest,
   type ScanDiag,
   type ScanPageLinksRequest
 } from '@shared/naver-frame'
 import { cboxLogNo, parseBlogId, parsePostRef } from '@shared/blog-id'
-import { anyBlogIdFromUrl, blogHomeId } from '@shared/buddy'
+import { anyBlogIdFromUrl, blogHomeId, parseBuddyManageTotal } from '@shared/buddy'
 import { parseCommentInfo, toIso, type VisitorComment } from '@shared/visitors'
 import type { PostContent } from '@shared/prompt'
 import { putText } from './fill-text'
@@ -737,5 +739,40 @@ if (/(^|\.)blog\.naver\.com$/i.test(location.hostname) || /^search\.naver\.com$/
       url: location.href,
       links
     } satisfies BrowseLinksFound)
+  })
+}
+
+// ───────── 내 네이버 이웃 동기화 (admin.blog.naver.com/BuddyListManage.naver) ─────────
+// 사용자가 "내 이웃 동기화"를 눌렀을 때만 열린 페이지의 이웃 표를 읽는다. 버튼 클릭은 하지 않는다.
+if ((location.hostname === 'admin.blog.naver.com' || location.hostname === 'nid.naver.com') && isTopFrame()) {
+  ipcRenderer.on(NAVER_FRAME.scanBuddyManage, (_e, req: ScanBuddyManageRequest) => {
+    const login = location.hostname === 'nid.naver.com' || document.querySelector('input[type="password"]') !== null
+    if (login) {
+      ipcRenderer.send(NAVER_FRAME.buddyManageResult, {
+        requestId: req.requestId,
+        page: req.page,
+        total: null,
+        login: true,
+        items: []
+      } satisfies BuddyManageResult)
+      return
+    }
+    const items: BuddyManageResult['items'] = []
+    const seen = new Set<string>()
+    for (const a of document.querySelectorAll<HTMLAnchorElement>(SEL.buddyManageLink)) {
+      const id = blogHomeId(a.href)
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      const rel = norm(a.closest('tr')?.querySelector<HTMLElement>(SEL.buddyManageType)?.textContent ?? '').slice(0, 20)
+      items.push({ blogId: id, relation: rel })
+    }
+    const total = parseBuddyManageTotal(document.body?.innerText ?? '')
+    ipcRenderer.send(NAVER_FRAME.buddyManageResult, {
+      requestId: req.requestId,
+      page: req.page,
+      total,
+      login: false,
+      items
+    } satisfies BuddyManageResult)
   })
 }

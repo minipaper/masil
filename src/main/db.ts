@@ -139,6 +139,14 @@ const MIGRATIONS: string[] = [
     updated_at        TEXT NOT NULL
   );
   CREATE INDEX buddy_candidates_status ON buddy_candidates(status, discovered_at);
+  `,
+  // 6: 내 네이버 이웃 제외 명단 (2026-12-28). 출석부(RSS)에 넣지 않고 서이추 후보에서만 빼기 위한 목록.
+  `
+  CREATE TABLE naver_buddies (
+    blog_id   TEXT PRIMARY KEY,
+    relation  TEXT NOT NULL DEFAULT '',
+    synced_at TEXT NOT NULL
+  );
   `
 ]
 

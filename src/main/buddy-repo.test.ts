@@ -19,8 +19,8 @@ afterEach(() => {
 })
 
 describe('buddy_candidates 마이그레이션', () => {
-  it('v5에서 후보함 테이블을 만든다', () => {
-    expect(db.pragma('user_version', { simple: true })).toBe(5)
+  it('v6까지 마이그레이션하고 후보함과 내 네이버 이웃 제외 테이블을 만든다', () => {
+    expect(db.pragma('user_version', { simple: true })).toBe(6)
     const cols = (db.pragma('table_info(buddy_candidates)') as { name: string }[]).map((c) => c.name)
     expect(cols).toEqual([
       'blog_id',
@@ -34,6 +34,8 @@ describe('buddy_candidates 마이그레이션', () => {
       'requested_at',
       'updated_at'
     ])
+    const nbCols = (db.pragma('table_info(naver_buddies)') as { name: string }[]).map((c) => c.name)
+    expect(nbCols).toEqual(['blog_id', 'relation', 'synced_at'])
   })
 })
 
@@ -159,5 +161,37 @@ describe('backfillBuddyCandidatesFromVisitors', () => {
     expect(repo.listBuddyCandidates(db)).toMatchObject([
       { blogId: 'visitor', name: '방문자', source: 'visitor', sampleComment: '댓글', samplePostTitle: '내 글' }
     ])
+  })
+})
+
+describe('naver_buddies (내 네이버 이웃 제외 명단)', () => {
+  it('동기화한 네이버 이웃은 후보함에서 즉시 빠지고 새로 담기지도 않는다', () => {
+    repo.upsertBuddyCandidates(
+      db,
+      [
+        { blogId: 'already', name: '기존이웃', source: 'browse' },
+        { blogId: 'fresh', name: '새후보', source: 'browse' }
+      ],
+      'me'
+    )
+    const { saved, pruned } = repo.upsertNaverBuddies(db, [
+      { blogId: 'already', relation: '서로이웃' },
+      { blogId: 'other', relation: '이웃' }
+    ])
+    expect(saved).toBe(2)
+    expect(pruned).toBe(1)
+    expect(repo.isNaverBuddy(db, 'already')).toBe(true)
+    expect(repo.naverBuddySyncStats(db).count).toBe(2)
+    expect(repo.listBuddyCandidates(db).map((c) => c.blogId)).toEqual(['fresh'])
+    // 이미 네이버 이웃으로 동기화된 블로그는 다시 담겨도 무시한다
+    expect(repo.upsertBuddyCandidates(db, [{ blogId: 'other', name: '다른이웃', source: 'visitor' }], 'me')).toBe(0)
+  })
+
+  it('replaceNaverBuddies는 최신 목록으로 갈아 끼운다', () => {
+    repo.upsertNaverBuddies(db, [{ blogId: 'old_buddy', relation: '이웃' }])
+    repo.replaceNaverBuddies(db, [{ blogId: 'new_buddy', relation: '서로이웃' }])
+    expect(repo.isNaverBuddy(db, 'old_buddy')).toBe(false)
+    expect(repo.isNaverBuddy(db, 'new_buddy')).toBe(true)
+    expect(repo.naverBuddySyncStats(db).count).toBe(1)
   })
 })

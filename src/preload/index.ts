@@ -98,6 +98,8 @@ const api: MasilApi = {
     setStatus: (blogId, status, note) => ipcRenderer.invoke(IPC.buddySetStatus, blogId, status, note),
     remove: (blogId) => ipcRenderer.invoke(IPC.buddyRemove, blogId),
     scanPage: () => ipcRenderer.invoke(IPC.buddyScanPage),
+    syncStart: () => ipcRenderer.invoke(IPC.buddySyncStart),
+    syncStop: () => ipcRenderer.invoke(IPC.buddySyncStop),
     state: () => ipcRenderer.invoke(IPC.buddyState),
     onState: (cb) => on(IPC.evBuddy, cb)
   },
