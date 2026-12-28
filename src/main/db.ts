@@ -123,6 +123,22 @@ const MIGRATIONS: string[] = [
     commented_at TEXT NOT NULL
   );
   CREATE INDEX my_visits_blog ON my_visits(blog_id, commented_at);
+  `,
+  // 5: 서로이웃 후보함 (2026-12-28). 추가 네이버 요청 없이 이미 읽은 댓글·링크에서만 모은다.
+  `
+  CREATE TABLE buddy_candidates (
+    blog_id           TEXT PRIMARY KEY,
+    name              TEXT NOT NULL DEFAULT '',
+    source            TEXT NOT NULL,
+    status            TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','requested','unavailable','dismissed')),
+    note              TEXT NOT NULL DEFAULT '',
+    sample_comment    TEXT NOT NULL DEFAULT '',
+    sample_post_title TEXT NOT NULL DEFAULT '',
+    discovered_at     TEXT NOT NULL,
+    requested_at      TEXT,
+    updated_at        TEXT NOT NULL
+  );
+  CREATE INDEX buddy_candidates_status ON buddy_candidates(status, discovered_at);
   `
 ]
 

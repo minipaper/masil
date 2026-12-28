@@ -87,7 +87,22 @@ const api: MasilApi = {
     fill: (commentNo, text) => ipcRenderer.invoke(IPC.repliesFill, commentNo, text),
     onState: (cb) => on(IPC.evReplies, cb)
   },
+  buddy: {
+    list: () => ipcRenderer.invoke(IPC.buddyList),
+    add: (input) => ipcRenderer.invoke(IPC.buddyAdd, input),
+    open: (blogId) => ipcRenderer.invoke(IPC.buddyOpen, blogId),
+    start: () => ipcRenderer.invoke(IPC.buddyStart),
+    stop: () => ipcRenderer.invoke(IPC.buddyStop),
+    next: () => ipcRenderer.invoke(IPC.buddyNext),
+    skip: () => ipcRenderer.invoke(IPC.buddySkip),
+    setStatus: (blogId, status, note) => ipcRenderer.invoke(IPC.buddySetStatus, blogId, status, note),
+    remove: (blogId) => ipcRenderer.invoke(IPC.buddyRemove, blogId),
+    scanPage: () => ipcRenderer.invoke(IPC.buddyScanPage),
+    state: () => ipcRenderer.invoke(IPC.buddyState),
+    onState: (cb) => on(IPC.evBuddy, cb)
+  },
   findMyBlog: () => ipcRenderer.invoke(IPC.findMyBlog),
+  onBuddyState: (cb) => on(IPC.evBuddy, cb),
   onSettings: (cb) => on(IPC.evSettings, cb),
   onCommentConfirmed: (cb) => on(IPC.evCommentConfirmed, cb),
   data: {

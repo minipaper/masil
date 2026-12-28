@@ -1,0 +1,669 @@
+<script lang="ts">
+  import { BUDDY_INVITE_MAX } from '@shared/buddy'
+  import type {
+    BuddyAddSettings,
+    BuddyCandidateEntry,
+    BuddyCandidateSource,
+    BuddyCandidateStatus
+  } from '@shared/types'
+  import { appState } from '../lib/app-state.svelte'
+
+  const api = window.masil
+  type Filter = 'pending' | 'requested' | 'excluded'
+
+  let filter = $state<Filter>('pending')
+  let settingsOpen = $state(false)
+  let manual = $state('')
+  let note = $state<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  let invite = $state('')
+  let groupId = $state('')
+  let groupName = $state('')
+  let autoCollect = $state(false)
+  let saving = $state(false)
+  let scanning = $state(false)
+  let initialized = false
+
+  const buddy = $derived(appState.buddy)
+  const groups = $derived(appState.settings?.buddyAdd?.knownGroups ?? [])
+  const autoCollectSaved = $derived(appState.settings?.buddyAdd?.autoCollectBrowse ?? false)
+  const pendingCount = $derived(appState.buddyPendingCount)
+  const counts = $derived({
+    pending: appState.buddyCandidates.filter((c) => c.status === 'pending').length,
+    requested: appState.buddyCandidates.filter((c) => c.status === 'requested').length,
+    excluded: appState.buddyCandidates.filter((c) => c.status === 'unavailable' || c.status === 'dismissed').length
+  })
+  const list = $derived(
+    appState.buddyCandidates.filter((c) => {
+      if (filter === 'pending') return c.status === 'pending'
+      if (filter === 'requested') return c.status === 'requested'
+      return c.status === 'unavailable' || c.status === 'dismissed'
+    })
+  )
+
+  const SOURCE_LABEL: Record<BuddyCandidateSource, string> = {
+    visitor: '내 글 댓글',
+    'post-comment': '이웃 글 댓글',
+    browse: '웹뷰 수집',
+    manual: '직접 추가'
+  }
+
+  $effect(() => {
+    const b = appState.settings?.buddyAdd
+    if (!b) return
+    if (!initialized) {
+      initialized = true
+      invite = b.inviteMessage
+      groupId = b.groupId
+      groupName = b.groupName
+      autoCollect = b.autoCollectBrowse
+      return
+    }
+    // 신청서에서 그룹 목록을 배워 groupId가 자동 연결되었을 때 드롭다운도 맞춘다
+    if (!groupId && b.groupId) {
+      groupId = b.groupId
+      groupName = b.groupName
+    }
+  })
+
+  async function saveBuddy(patch: Partial<BuddyAddSettings>): Promise<void> {
+    const cur = appState.settings?.buddyAdd
+    if (!cur) return
+    saving = true
+    try {
+      await appState.saveSettings({ buddyAdd: { ...cur, ...patch } })
+      note = { kind: 'ok', text: '신청 설정을 저장했어요.' }
+    } finally {
+      saving = false
+    }
+  }
+
+  async function saveBuddySettings(): Promise<void> {
+    const selected = groups.find((g) => g.id === groupId)
+    const nextGroupName = selected ? selected.name : groupName
+    groupName = nextGroupName
+    await saveBuddy({
+      inviteMessage: invite.slice(0, BUDDY_INVITE_MAX),
+      groupId,
+      groupName: nextGroupName,
+      autoCollectBrowse: autoCollect
+    })
+  }
+
+  async function onAutoCollect(e: Event): Promise<void> {
+    autoCollect = (e.currentTarget as HTMLInputElement).checked
+    await saveBuddy({ autoCollectBrowse: autoCollect })
+  }
+
+  async function addManual(e: SubmitEvent): Promise<void> {
+    e.preventDefault()
+    if (!manual.trim()) return
+    const res = await api.buddy.add(manual)
+    note = { kind: res.ok ? 'ok' : 'error', text: res.message }
+    if (res.ok) {
+      manual = ''
+      await appState.refreshBuddy()
+    }
+  }
+
+  async function scanCurrentPage(): Promise<void> {
+    scanning = true
+    try {
+      const res = await api.buddy.scanPage()
+      note = { kind: res.ok ? 'ok' : 'error', text: res.message }
+      if (res.added > 0) await appState.refreshBuddy()
+    } finally {
+      scanning = false
+    }
+  }
+
+  async function openCandidate(c: BuddyCandidateEntry): Promise<void> {
+    const res = await api.buddy.open(c.blogId)
+    if (!res.ok) note = { kind: 'error', text: res.message }
+    await appState.refreshBuddy()
+  }
+
+  async function setStatus(c: BuddyCandidateEntry, status: BuddyCandidateStatus): Promise<void> {
+    await api.buddy.setStatus(c.blogId, status)
+    await appState.refreshBuddy()
+  }
+
+  async function remove(c: BuddyCandidateEntry): Promise<void> {
+    await api.buddy.remove(c.blogId)
+    await appState.refreshBuddy()
+  }
+</script>
+
+<section class="buddy" aria-labelledby="buddy-title">
+  <div class="top">
+    <div>
+      <h3 id="buddy-title">서이추 후보함</h3>
+      <p class="sub">
+        대기 {pendingCount}명 · 최종 확인은 직접 눌러요
+        {#if autoCollectSaved}<span class="auto-badge">자동 담기 켜짐</span>{/if}
+      </p>
+    </div>
+    {#if buddy?.running}
+      <button type="button" class="stop" onclick={() => api.buddy.stop()}>중지</button>
+    {:else}
+      <button type="button" class="start" disabled={pendingCount === 0} onclick={() => api.buddy.start()}>
+        서이추 시작
+      </button>
+    {/if}
+  </div>
+
+  {#if note}<p class="note" class:error={note.kind === 'error'} role="status">{note.text}</p>{/if}
+
+  {#if buddy?.running}
+    <div class="guide" role="status">
+      <p class="who">
+        <b>{buddy.targetName || buddy.currentBlogId}</b>
+        {#if buddy.position}<span> · {buddy.position.index}/{buddy.position.total}</span>{/if}
+      </p>
+      {#if buddy.message}<p class="status">{buddy.message}</p>{/if}
+      {#if buddy.alert && buddy.alert !== buddy.message}<p class="alert">{buddy.alert}</p>{/if}
+      {#if buddy.sampleComment}
+        <div class="sample in-guide">
+          {#if buddy.samplePostTitle}<p class="sample-post">「{buddy.samplePostTitle}」에 단 댓글</p>{/if}
+          <p class="sample-text">{buddy.sampleComment}</p>
+        </div>
+      {/if}
+      {#if buddy.status === 'filled'}
+        <p class="confirm">가운데 화면의 <b>[확인]</b> 버튼을 눌러 주세요.</p>
+      {/if}
+      {#if buddy.mode === 'continuous'}
+        <div class="guide-btns">
+          <button type="button" onclick={() => api.buddy.skip()}>제외하고 다음 <kbd>S</kbd></button>
+          <button type="button" onclick={() => api.buddy.next()}>다음 <kbd>→</kbd></button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  <div class="settings">
+    <button
+      type="button"
+      class="settings-toggle"
+      aria-expanded={settingsOpen}
+      onclick={() => (settingsOpen = !settingsOpen)}
+    >
+      <span>신청 설정</span>
+      <span>{settingsOpen ? '접기' : '펴기'}</span>
+    </button>
+    {#if settingsOpen}
+      <div class="settings-body">
+        <label for="buddy-group">이웃 그룹</label>
+        {#if groups.length > 0}
+          <select id="buddy-group" bind:value={groupId}>
+            <option value="">그룹을 고르지 않음</option>
+            {#each groups as g (g.id)}
+              <option value={g.id}>{g.name}</option>
+            {/each}
+          </select>
+        {:else}
+          <input id="buddy-group" bind:value={groupName} placeholder="그룹 이름 (예: 서로이웃)" />
+        {/if}
+        <p class="hint">신청 화면을 한 번 열면 그룹 목록을 읽어 드려요. 그때부터는 목록에서 고를 수 있어요.</p>
+
+        <label for="buddy-invite">고정 신청 멘트</label>
+        <textarea id="buddy-invite" rows="4" maxlength={BUDDY_INVITE_MAX} bind:value={invite}></textarea>
+        <p class="count">{invite.length} / {BUDDY_INVITE_MAX}자</p>
+
+        <label class="check">
+          <input type="checkbox" bind:checked={autoCollect} onchange={onAutoCollect} />
+          웹뷰에서 자동 담기
+        </label>
+        <p class="hint">
+          웹뷰로 블로그 검색·추천·이웃 목록을 둘러볼 때 지금 보이는 블로그 링크만 담아요. 자동으로 페이지를 열지는 않아요.
+        </p>
+        <button type="button" class="save" disabled={saving} onclick={saveBuddySettings}>
+          {saving ? '저장 중' : '신청 설정 저장'}
+        </button>
+      </div>
+    {/if}
+  </div>
+
+  <form class="manual" onsubmit={addManual}>
+    <div class="manual-head">
+      <label for="buddy-manual">후보 담기</label>
+      <button type="button" class="scan-btn" disabled={scanning} onclick={scanCurrentPage}>
+        {scanning ? '읽는 중…' : '지금 화면 담기'}
+      </button>
+    </div>
+    <div class="row">
+      <input id="buddy-manual" bind:value={manual} placeholder="블로그 ID나 주소" />
+      <button type="submit" disabled={!manual.trim()}>추가</button>
+    </div>
+  </form>
+
+  <div class="filters" role="tablist" aria-label="후보 상태">
+    <button type="button" role="tab" aria-selected={filter === 'pending'} onclick={() => (filter = 'pending')}>
+      대기 {counts.pending}
+    </button>
+    <button type="button" role="tab" aria-selected={filter === 'requested'} onclick={() => (filter = 'requested')}>
+      신청함 {counts.requested}
+    </button>
+    <button type="button" role="tab" aria-selected={filter === 'excluded'} onclick={() => (filter = 'excluded')}>
+      제외·불가 {counts.excluded}
+    </button>
+  </div>
+
+  {#if list.length === 0}
+    <p class="empty">
+      {#if filter === 'pending'}
+        대기 중인 후보가 없어요. 내 글 댓글, 열린 글의 댓글, 웹뷰 링크에서 저절로 모여요.
+      {:else if filter === 'requested'}
+        아직 신청한 후보가 없어요.
+      {:else}
+        제외했거나 서로이웃 신청을 받지 않는 블로그가 여기 모여요.
+      {/if}
+    </p>
+  {:else}
+    <ul>
+      {#each list as c (c.blogId)}
+        <li>
+          <div class="who">
+            <span class="name">{c.name || c.blogId}</span>
+            <span class="id">{c.blogId}</span>
+            <span class="meta">
+              <span class="source">{SOURCE_LABEL[c.source]}</span>
+              {#if c.status === 'unavailable'}<span class="state bad">서이추 불가</span>{/if}
+              {#if c.status === 'requested'}<span class="state ok">신청함</span>{/if}
+              {#if c.status === 'dismissed'}<span class="state">제외</span>{/if}
+              {#if c.note}<span class="note-text"> · {c.note}</span>{/if}
+            </span>
+          </div>
+          {#if c.sampleComment}
+            <div class="sample">
+              {#if c.samplePostTitle}<p class="sample-post">「{c.samplePostTitle}」</p>{/if}
+              <p class="sample-text">{c.sampleComment}</p>
+            </div>
+          {/if}
+          <div class="actions">
+            {#if c.status === 'pending'}
+              <button type="button" class="primary" onclick={() => openCandidate(c)}>신청 열기</button>
+              <button type="button" onclick={() => api.naver.open(c.blogId)}>블로그</button>
+              <button type="button" onclick={() => setStatus(c, 'dismissed')}>제외</button>
+            {:else}
+              <button type="button" onclick={() => api.naver.open(c.blogId)}>블로그</button>
+              <button type="button" onclick={() => setStatus(c, 'pending')}>다시 대기</button>
+              <button type="button" class="danger" onclick={() => remove(c)}>삭제</button>
+            {/if}
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</section>
+
+<style>
+  .buddy {
+    padding: 12px 18px 18px;
+    background: var(--paper);
+    font-size: 13px;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--graphite);
+  }
+  h3 {
+    margin: 0;
+    font-family: var(--font-head);
+    font-weight: 800;
+    font-size: 18px;
+  }
+  .sub {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--graphite-soft);
+  }
+  .auto-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 3px;
+    background: var(--hl);
+    color: var(--cover-deep);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .start,
+  .stop {
+    flex: none;
+    border: 0;
+    border-radius: 3px;
+    padding: 6px 12px;
+    font-weight: 600;
+    color: var(--cover-ink);
+  }
+  .start {
+    background: var(--cover);
+  }
+  .stop {
+    background: var(--margin);
+  }
+  .start:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .note {
+    margin: 8px 0 0;
+    font-size: 12.5px;
+    color: var(--cover);
+  }
+  .note.error {
+    color: var(--margin);
+  }
+  .guide {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: var(--hl);
+    border-left: 3px solid var(--margin);
+    border-radius: 2px;
+  }
+  .guide .who {
+    margin: 0;
+    font-weight: 600;
+  }
+  .guide .who span {
+    font-weight: 400;
+    color: var(--graphite-soft);
+  }
+  .guide .status {
+    margin: 4px 0 0;
+    line-height: 1.5;
+  }
+  .guide .alert {
+    margin: 4px 0 0;
+    color: var(--margin);
+    line-height: 1.5;
+  }
+  .guide .confirm {
+    margin: 6px 0 0;
+    padding: 6px 8px;
+    background: var(--cover-ink);
+    color: var(--cover-deep);
+    border-radius: 3px;
+  }
+  .guide-btns {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .guide-btns button {
+    background: var(--paper);
+    border: 1px solid var(--cover);
+    color: var(--cover);
+    border-radius: 3px;
+    padding: 2px 10px;
+    font-size: 12px;
+  }
+  kbd {
+    font: inherit;
+    font-size: 11px;
+    border: 1px solid var(--rule-soft);
+    border-radius: 2px;
+    background: var(--desk);
+    padding: 0 3px;
+  }
+  .settings {
+    margin-top: 10px;
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+  }
+  .settings-toggle {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    background: var(--desk);
+    border: 0;
+    padding: 6px 10px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .settings-body {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .settings-body label {
+    font-size: 12px;
+    color: var(--graphite-soft);
+  }
+  .settings-body input,
+  .settings-body select,
+  .settings-body textarea {
+    font: inherit;
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 4px 8px;
+    background: var(--paper);
+    color: var(--graphite);
+    width: 100%;
+  }
+  .settings-body textarea {
+    resize: vertical;
+    line-height: 1.5;
+  }
+  .settings-body input:focus,
+  .settings-body select:focus,
+  .settings-body textarea:focus {
+    outline: none;
+    border-color: var(--pencil-y);
+    box-shadow: 0 0 0 2px var(--hl);
+  }
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--graphite-soft);
+    line-height: 1.5;
+  }
+  .count {
+    margin: 0;
+    text-align: right;
+    font-size: 12px;
+    color: var(--graphite-soft);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--graphite);
+    font-size: 13px;
+  }
+  .check input {
+    width: auto;
+  }
+  .save {
+    align-self: flex-start;
+    background: var(--cover);
+    color: var(--cover-ink);
+    border: 0;
+    border-radius: 3px;
+    padding: 4px 12px;
+  }
+  .save:disabled {
+    opacity: 0.55;
+  }
+  .manual {
+    margin-top: 12px;
+  }
+  .manual-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .manual label {
+    font-size: 12px;
+    color: var(--graphite-soft);
+  }
+  .scan-btn {
+    background: var(--paper);
+    border: 1px solid var(--cover);
+    color: var(--cover);
+    border-radius: 3px;
+    padding: 1px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .scan-btn:disabled {
+    opacity: 0.55;
+  }
+  .row {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .row input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 4px 8px;
+    background: var(--paper);
+    color: var(--graphite);
+  }
+  .row button {
+    border: 0;
+    background: var(--cover);
+    color: var(--cover-ink);
+    padding: 0 14px;
+    border-radius: 3px;
+  }
+  .row button:disabled {
+    opacity: 0.55;
+  }
+  .filters {
+    display: flex;
+    gap: 6px;
+    margin-top: 12px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 8px;
+  }
+  .filters button {
+    background: var(--paper);
+    border: 1px solid var(--rule-soft);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 12px;
+    color: var(--graphite-soft);
+  }
+  .filters button[aria-selected='true'] {
+    background: var(--cover);
+    border-color: var(--cover);
+    color: var(--cover-ink);
+    font-weight: 600;
+  }
+  .empty {
+    margin: 0;
+    padding: 18px 0;
+    color: var(--graphite-soft);
+    line-height: 1.6;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  li {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .who {
+    min-width: 0;
+  }
+  .name {
+    display: block;
+    font-weight: 600;
+  }
+  .id {
+    display: block;
+    font-size: 12px;
+    color: var(--graphite-soft);
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--graphite-soft);
+  }
+  .source {
+    border: 1px solid var(--line);
+    background: var(--desk);
+    color: var(--pen-blue);
+    border-radius: 3px;
+    padding: 0 5px;
+  }
+  .state.ok {
+    color: var(--cover);
+  }
+  .state.bad {
+    color: var(--margin);
+  }
+  .sample {
+    margin-top: 6px;
+    padding: 6px 8px;
+    background: var(--desk);
+    border-left: 2px solid var(--rule-soft);
+    border-radius: 2px;
+  }
+  .sample.in-guide {
+    background: var(--paper);
+    border-left-color: var(--cover);
+  }
+  .sample-post {
+    margin: 0 0 2px;
+    font-size: 11px;
+    color: var(--graphite-soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sample-text {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--graphite);
+    display: -webkit-box;
+    line-clamp: 3;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .actions {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .actions button {
+    background: var(--paper);
+    border: 1px solid var(--rule-soft);
+    font-size: 12px;
+    padding: 1px 8px;
+    border-radius: 3px;
+    color: var(--graphite-soft);
+  }
+  .actions button:hover {
+    border-color: var(--graphite);
+    color: var(--graphite);
+  }
+  .actions .primary {
+    border-color: var(--cover);
+    color: var(--cover);
+    font-weight: 600;
+  }
+  .actions .danger {
+    border-color: var(--margin);
+    color: var(--margin);
+  }
+</style>

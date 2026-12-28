@@ -1,3 +1,4 @@
+import type { BuddyGroup } from './types'
 import type { VisitorComment } from './visitors'
 
 /** 네이버 웹뷰 preload(PostView 프레임) ↔ main 사이 메시지 */
@@ -27,7 +28,23 @@ export const NAVER_FRAME = {
   /** main → 모든 프레임: 이웃 목록 화면의 블로그 링크를 읽어 달라 ({requestId}). 사용자가 "읽기"를 눌렀을 때만 */
   scanBuddies: 'naverframe:scan-buddies',
   /** frame → main: 읽은 링크 (BuddyScanResult) */
-  buddies: 'naverframe:buddies'
+  buddies: 'naverframe:buddies',
+
+  // ── 서로이웃 신청 도우미 (2026-12-28) ──
+  /** frame → main: 서로이웃 신청서가 그려졌다 (BuddyFormState) */
+  buddyFormState: 'naverframe:buddy-form-state',
+  /** main → frame: 신청 항목을 미리 채워 달라 (BuddyFormFillRequest). 확인 버튼은 누르지 않는다 */
+  buddyFormFill: 'naverframe:buddy-form-fill',
+  /** frame → main: 미리 채우기 결과 (BuddyFormFillResult) */
+  buddyFormFillResult: 'naverframe:buddy-form-fill-result',
+  /** frame → main: 사용자가 확인을 누른 뒤 결과 (BuddyFormSubmitResult) */
+  buddyFormSubmitResult: 'naverframe:buddy-form-submit-result',
+  /** frame → main: 사용자가 펼쳐 둔 댓글 목록의 작성자와 댓글 발췌 (CommentersFound). 로컬 후보 판단 전용 */
+  commentersFound: 'naverframe:commenters-found',
+  /** main → frame: 지금 보이는 화면의 블로그 링크를 읽어 달라 (ScanPageLinksRequest) */
+  scanPageLinks: 'naverframe:scan-page-links',
+  /** frame → main: 읽은 링크 (BrowseLinksFound) */
+  browseLinksFound: 'naverframe:browse-links-found'
 } as const
 
 export interface ScanCommentsRequest {
@@ -77,6 +94,65 @@ export interface BuddyScanResult {
   url: string
   /** 이웃 목록 영역을 찾았는지 (못 찾으면 문서 전체에서 읽은 것) */
   inList: boolean
+  links: { href: string; text: string }[]
+}
+
+// ── 서로이웃 신청 도우미 ──
+
+export interface BuddyFormState {
+  blogId: string
+  targetName: string
+  groups: BuddyGroup[]
+  /** 서로이웃 라디오가 disabled면 이 블로그는 서로이웃 신청을 받지 않는다 */
+  bothDisabled: boolean
+  state: 'form' | 'alert' | 'login' | 'unknown'
+  /** 오류·제한 안내 (#_alertLayer) */
+  alert: string
+}
+
+export interface BuddyFormFillRequest {
+  requestId: string
+  blogId: string
+  groupId: string
+  groupName: string
+  inviteMessage: string
+}
+
+export type BuddyFormFillOutcome =
+  | 'filled'
+  | 'no-form'
+  | 'both-disabled'
+  | 'no-group'
+  | 'login'
+  | 'unknown'
+
+export interface BuddyFormFillResult {
+  requestId: string
+  outcome: BuddyFormFillOutcome
+}
+
+export interface BuddyFormSubmitResult {
+  blogId: string
+  outcome: 'alert' | 'completed'
+  alert: string
+}
+
+export interface CommentersFound {
+  /** 지금 열린 글의 블로그 ID (내 글이면 후보로 담지 않는다) */
+  pageBlogId: string
+  /** 지금 열린 글의 제목 (문맥 확인용) */
+  pageTitle: string
+  url: string
+  commenters: { blogId: string; name: string; comment: string }[]
+}
+
+export interface ScanPageLinksRequest {
+  requestId: string
+}
+
+export interface BrowseLinksFound {
+  requestId: string
+  url: string
   links: { href: string; text: string }[]
 }
 

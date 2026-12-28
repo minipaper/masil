@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatAgo, formatRollDate } from '@shared/format'
+  import BuddyPanel from './components/BuddyPanel.svelte'
   import NeighborBook from './components/NeighborBook.svelte'
   import RightPanel from './components/RightPanel.svelte'
   import SettingsDialog from './components/SettingsDialog.svelte'
@@ -95,12 +96,31 @@
     void appState.saveSettings({ rightCollapsed: v })
   }
 
-  const tabs: { id: LeftTab; label: () => string }[] = [
+  const tabs: { id: LeftTab; label: () => string; badge?: () => number }[] = [
     { id: 'today', label: () => '오늘 새 글' },
     { id: 'neighbors', label: () => `이웃 명단 ${appState.neighbors.length}` },
-    { id: 'quiet', label: () => '오래 못 간 집' }
+    { id: 'quiet', label: () => '오래 못 간 집' },
+    { id: 'buddy', label: () => '서이추', badge: () => appState.buddyPendingCount }
   ]
+
+  // 서이추 연속 모드 단축키: S 건너뛰기, → 다음. 앱 화면에 포커스가 있을 때만 (웹뷰 입력은 가로채지 않는다)
+  function onBuddyKey(e: KeyboardEvent): void {
+    const b = appState.buddy
+    if (!b?.running || b.mode !== 'continuous' || appState.settingsOpen || appState.round) return
+    if (e.metaKey || e.ctrlKey || e.altKey || !document.hasFocus()) return
+    const t = e.target as HTMLElement | null
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+    if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      void api.buddy.next()
+    } else if (e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      void api.buddy.skip()
+    }
+  }
 </script>
+
+<svelte:window onkeydown={onBuddyKey} />
 
 <div class="app" style:grid-template-columns={columns}>
   <TitleBar />
@@ -141,7 +161,9 @@
     </div>
     <div class="switch" role="tablist">
       {#each tabs as t (t.id)}
-        <button type="button" role="tab" aria-selected={appState.leftTab === t.id} onclick={() => (appState.leftTab = t.id)}>{t.label()}</button>
+        <button type="button" role="tab" aria-selected={appState.leftTab === t.id} onclick={() => (appState.leftTab = t.id)}>
+          {t.label()}{#if t.badge && t.badge() > 0}<span class="badge">{t.badge()}</span>{/if}
+        </button>
       {/each}
     </div>
     <div class="scroll">
@@ -149,6 +171,8 @@
         <Roll />
       {:else if appState.leftTab === 'neighbors'}
         <NeighborBook />
+      {:else if appState.leftTab === 'buddy'}
+        <BuddyPanel />
       {:else}
         <NeighborBook quiet />
       {/if}
@@ -160,14 +184,16 @@
         <span><Mark kind="skip" label="" />건너뜀</span>
       </div>
     {/if}
-    <div class="start">
-      <button class="pencil" type="button" disabled={appState.pendingCount === 0} onclick={() => appState.startRound()}>
-        <span class="tip"></span>
-        <span class="body">마실 시작 <small>{appState.pendingCount > 0 ? `남은 ${appState.pendingCount}편` : '들를 글 없음'}</small></span>
-        <span class="ferrule"></span><span class="eraser"></span>
-      </button>
-      <p>출석부에 보이는 순서대로 열어요.</p>
-    </div>
+    {#if appState.leftTab !== 'buddy'}
+      <div class="start">
+        <button class="pencil" type="button" disabled={appState.pendingCount === 0} onclick={() => appState.startRound()}>
+          <span class="tip"></span>
+          <span class="body">마실 시작 <small>{appState.pendingCount > 0 ? `남은 ${appState.pendingCount}편` : '들를 글 없음'}</small></span>
+          <span class="ferrule"></span><span class="eraser"></span>
+        </button>
+        <p>출석부에 보이는 순서대로 열어요.</p>
+      </div>
+    {/if}
   </aside>
 
   <!-- 포커스 가능한 separator는 키보드로 폭을 조절하는 ARIA 위젯이다 -->
@@ -317,6 +343,20 @@
     color: var(--graphite);
     font-weight: 600;
     border-bottom-color: var(--margin);
+  }
+  .switch .badge {
+    display: inline-block;
+    min-width: 17px;
+    margin-left: 4px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--margin);
+    color: var(--paper);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+    vertical-align: 1px;
   }
   .scroll {
     flex: 1;

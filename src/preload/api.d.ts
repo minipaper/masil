@@ -2,6 +2,9 @@ import type { NaverNav } from '../shared/ipc'
 import type { StyleState } from '@shared/style'
 import type {
   AddNeighborResult,
+  BuddyAddState,
+  BuddyCandidateEntry,
+  BuddyCandidateStatus,
   BuddyScan,
   ImportProgress,
   CheckStatus,
@@ -118,8 +121,27 @@ export interface MasilApi {
     fill(commentNo: string, text: string): Promise<{ ok: boolean; message: string }>
     onState(cb: (s: RepliesState | null) => void): Unsubscribe
   }
+  /** 서로이웃 후보함과 신청 도우미 */
+  buddy: {
+    list(): Promise<BuddyCandidateEntry[]>
+    add(input: string): Promise<{ ok: boolean; message: string }>
+    /** 사용자가 누른 후보의 신청서를 연다 (단건) */
+    open(blogId: string): Promise<{ ok: boolean; message: string }>
+    /** 대기 후보를 하나씩 여는 연속 모드 */
+    start(): Promise<void>
+    stop(): Promise<void>
+    next(): Promise<void>
+    skip(): Promise<void>
+    setStatus(blogId: string, status: BuddyCandidateStatus, note?: string): Promise<void>
+    remove(blogId: string): Promise<void>
+    scanPage(): Promise<{ ok: boolean; added: number; message: string }>
+    state(): Promise<BuddyAddState>
+    onState(cb: (s: BuddyAddState) => void): Unsubscribe
+  }
   /** 웹뷰에서 내 블로그를 열어 ID를 알아낸다 (찾으면 onSettings로 알려 준다) */
   findMyBlog(): Promise<void>
+  /** buddy.onState와 같은 구독 (앱 상태에서 쓰기 편한 별칭) */
+  onBuddyState(cb: (s: BuddyAddState) => void): Unsubscribe
   onSettings(cb: (s: Settings) => void): Unsubscribe
   onCommentConfirmed(cb: (c: { blogId: string; logNo: string }) => void): Unsubscribe
   data: {

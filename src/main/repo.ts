@@ -4,7 +4,19 @@ import type { StyleGuide } from '@shared/style'
 import { NAME_SQL, baseName } from '@shared/neighbor-name'
 import { nextStatus, type PostEvent } from '@shared/post-state'
 import { ROLL_WINDOW_DAYS } from '@shared/roll'
-import type { Closeness, CommentRecord, DraftItem, Neighbor, NeighborPatch, Post, PostStatus, Speech } from '@shared/types'
+import type {
+  BuddyCandidateEntry,
+  BuddyCandidateSource,
+  BuddyCandidateStatus,
+  Closeness,
+  CommentRecord,
+  DraftItem,
+  Neighbor,
+  NeighborPatch,
+  Post,
+  PostStatus,
+  Speech
+} from '@shared/types'
 import type { DB } from './db'
 
 const now = (): string => new Date().toISOString()
@@ -110,6 +122,8 @@ export function insertNeighbor(db: DB, blogId: string, blogTitle: string): numbe
   const info = db
     .prepare(`INSERT INTO neighbors (blog_id, nickname, blog_title, created_at) VALUES (?, ?, ?, ?)`)
     .run(blogId, nickname, blogTitle || null, now())
+  // 이웃이 된 사람은 후보함에서 뺀다
+  pruneNeighborCandidates(db)
   return Number(info.lastInsertRowid)
 }
 
@@ -614,6 +628,172 @@ export function setNaverNick(db: DB, blogId: string, nick: string): boolean {
     .run(clean, blogId, clean)
   return info.changes > 0
 }
+
+// ───────── 서로이웃 후보함 (docs/DECISIONS.md "서로이웃 후보함과 신청 도우미") ─────────
+
+export interface BuddyCandidateInput {
+  blogId: string
+  name?: string
+  source?: BuddyCandidateSource
+  sampleComment?: string
+  samplePostTitle?: string
+}
+
+interface BuddyCandidateRow {
+  blog_id: string
+  name: string
+  source: BuddyCandidateSource
+  status: BuddyCandidateStatus
+  note: string
+  sample_comment: string
+  sample_post_title: string
+  discovered_at: string
+  requested_at: string | null
+  updated_at: string
+}
+
+function toBuddyCandidate(r: BuddyCandidateRow): BuddyCandidateEntry {
+  return {
+    blogId: r.blog_id,
+    name: r.name,
+    source: r.source,
+    status: r.status,
+    note: r.note,
+    sampleComment: r.sample_comment,
+    samplePostTitle: r.sample_post_title,
+    discoveredAt: r.discovered_at,
+    requestedAt: r.requested_at,
+    updatedAt: r.updated_at
+  }
+}
+
+/**
+ * 후보를 넣는다. 내 블로그와 이미 이웃인 블로그는 건너뛴다.
+ * 이미 있는 후보는 상태와 출처를 건드리지 않고, 이름이 비어 있을 때만 채운다.
+ * 댓글 발췌가 새로 들어오면 최신 댓글로 갱신해 AI·엉뚱한 댓글을 걸러 볼 수 있게 한다.
+ * 새로 들어간 수를 돌려준다.
+ */
+export function upsertBuddyCandidates(db: DB, items: BuddyCandidateInput[], myBlogId: string | null): number {
+  const mine = myBlogId ?? ''
+  const isNeighbor = db.prepare(`SELECT 1 FROM neighbors WHERE blog_id = ?`)
+  const exists = db.prepare(`SELECT 1 FROM buddy_candidates WHERE blog_id = ?`)
+  const insert = db.prepare(
+    `INSERT INTO buddy_candidates (blog_id, name, source, status, sample_comment, sample_post_title, discovered_at, updated_at)
+     VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
+     ON CONFLICT(blog_id) DO UPDATE SET
+       name = CASE WHEN buddy_candidates.name = '' AND excluded.name != '' THEN excluded.name ELSE buddy_candidates.name END,
+       sample_comment = CASE WHEN excluded.sample_comment != '' THEN excluded.sample_comment ELSE buddy_candidates.sample_comment END,
+       sample_post_title = CASE
+         WHEN excluded.sample_comment != '' AND excluded.sample_post_title != '' THEN excluded.sample_post_title
+         WHEN buddy_candidates.sample_post_title = '' AND excluded.sample_post_title != '' THEN excluded.sample_post_title
+         ELSE buddy_candidates.sample_post_title END,
+       updated_at = excluded.updated_at`
+  )
+  const t = now()
+  let added = 0
+  db.transaction(() => {
+    for (const item of items) {
+      const blogId = item.blogId.trim().toLowerCase()
+      if (!blogId || blogId === mine || isNeighbor.get(blogId)) continue
+      if (!exists.get(blogId)) added++
+      insert.run(
+        blogId,
+        (item.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
+        item.source ?? 'manual',
+        (item.sampleComment ?? '').replace(/\s+/g, ' ').trim().slice(0, 300),
+        (item.samplePostTitle ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
+        t,
+        t
+      )
+    }
+  })()
+  return added
+}
+
+/** 이웃이 된 후보는 목록에서 뺀다. 정렬: 대기 → 신청함 → 불가·제외 */
+export function listBuddyCandidates(db: DB): BuddyCandidateEntry[] {
+  const rows = db
+    .prepare(
+      `SELECT blog_id, name, source, status, note, sample_comment, sample_post_title, discovered_at, requested_at, updated_at
+       FROM buddy_candidates
+       WHERE blog_id NOT IN (SELECT blog_id FROM neighbors)
+       ORDER BY CASE status
+         WHEN 'pending' THEN 0
+         WHEN 'requested' THEN 1
+         WHEN 'unavailable' THEN 2
+         WHEN 'dismissed' THEN 3
+         ELSE 4 END,
+         discovered_at DESC, blog_id ASC`
+    )
+    .all() as BuddyCandidateRow[]
+  return rows.map(toBuddyCandidate)
+}
+
+export function getBuddyCandidate(db: DB, blogId: string): BuddyCandidateEntry | null {
+  const row = db.prepare(`SELECT * FROM buddy_candidates WHERE blog_id = ?`).get(blogId) as
+    | BuddyCandidateRow
+    | undefined
+  return row ? toBuddyCandidate(row) : null
+}
+
+export function updateBuddyCandidateStatus(
+  db: DB,
+  blogId: string,
+  status: BuddyCandidateStatus,
+  note?: string
+): void {
+  const t = now()
+  db.prepare(
+    `UPDATE buddy_candidates
+     SET status = ?,
+         note = COALESCE(?, note),
+         requested_at = CASE WHEN ? = 'requested' THEN COALESCE(requested_at, ?) ELSE requested_at END,
+         updated_at = ?
+     WHERE blog_id = ?`
+  ).run(status, note ?? null, status, t, t, blogId)
+}
+
+export function deleteBuddyCandidate(db: DB, blogId: string): void {
+  db.prepare(`DELETE FROM buddy_candidates WHERE blog_id = ?`).run(blogId)
+}
+
+/** 이웃 명단에 들어간 블로그는 후보에서 지운다 */
+export function pruneNeighborCandidates(db: DB): number {
+  return db.prepare(`DELETE FROM buddy_candidates WHERE blog_id IN (SELECT blog_id FROM neighbors)`).run().changes
+}
+
+/**
+ * 예전에 답방 확인으로 읽어 둔 visitor_comments 중 비이웃을 후보로 채운다.
+ * 추가 네이버 요청은 없다 (로컬 DB만 읽는다).
+ */
+export function backfillBuddyCandidatesFromVisitors(db: DB, myBlogId: string | null): number {
+  const mine = myBlogId ?? ''
+  const rows = db
+    .prepare(
+      `SELECT v.blog_id AS blogId, v.nick AS name, v.text AS sampleComment, v.post_title AS samplePostTitle
+       FROM visitor_comments v
+       JOIN (
+         SELECT blog_id, MAX(commented_at) AS last_at FROM visitor_comments GROUP BY blog_id
+       ) latest ON latest.blog_id = v.blog_id AND latest.last_at = v.commented_at
+       WHERE v.blog_id != ?
+       GROUP BY v.blog_id`
+    )
+    .all(mine) as { blogId: string; name: string; sampleComment: string; samplePostTitle: string }[]
+  return upsertBuddyCandidates(
+    db,
+    rows.map((r) => ({
+      blogId: r.blogId,
+      name: r.name,
+      source: 'visitor' as const,
+      sampleComment: r.sampleComment,
+      samplePostTitle: r.samplePostTitle
+    })),
+    myBlogId
+  )
+}
+
+/** 짧은 이름으로도 부를 수 있게 둔 별칭 (시작 시 채우기) */
+export const backfillBuddyCandidates = backfillBuddyCandidatesFromVisitors
 
 // ───────── 답방: 내 글에 달린 댓글 ─────────
 

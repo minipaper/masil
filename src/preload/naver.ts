@@ -3,27 +3,35 @@
  * nodeIntegrationInSubFrames로 모든 프레임에서 실행되고, PostView(mainFrame) 문서에서만 동작한다.
  *
  * 절대 원칙 (CLAUDE.md 원칙 1):
- *  - 공감/댓글 "등록" 버튼을 프로그램이 누르지 않는다. click(), submit(), 키 입력 흉내 금지.
- *  - 입력칸 채우기까지만 한다.
- *  - 등록·공감 클릭은 capture 리스너로 감지만 하고 기본 동작을 막지 않는다.
- *  - 예외로 누를 수 있는 버튼은 둘뿐이고, 사용자가 앱의 버튼을 눌렀을 때만 누른다.
+ *  - 공감/댓글 "등록"/서로이웃 "확인"(a.btn_ok) 버튼을 프로그램이 누르지 않는다. click(), submit(), 키 입력 흉내 금지.
+ *  - 입력칸과 신청 항목 채우기까지만 한다.
+ *  - 등록·공감·서로이웃 확인 클릭은 capture 리스너로 감지만 하고 기본 동작을 막지 않는다.
+ *  - 예외로 허용된 조작은 셋뿐이고, 사용자가 앱의 버튼을 눌렀을 때만 동작한다.
  *    · 접힌 댓글 영역을 펼치는 토글(#Comi{logNo}): "채우기"를 눌렀을 때 (답방 확인은 모바일 댓글 화면을 읽어 아무것도 누르지 않는다)
  *    · 댓글의 "답글" 버튼(답글 입력칸 열기): 그 댓글의 답글 초안에서 "채우기"를 눌렀을 때
+ *    · 서로이웃 신청서(BuddyAddForm.naver)의 서로이웃 라디오·그룹·멘트 미리 맞추기: 사용자가 "신청 열기"/"서이추 시작"으로 열었을 때 (확인 버튼은 누르지 않는다)
  */
 import { ipcRenderer } from 'electron'
 import {
   NAVER_FRAME,
+  type BrowseLinksFound,
+  type BuddyFormFillRequest,
+  type BuddyFormFillResult,
+  type BuddyFormState,
+  type BuddyFormSubmitResult,
   type BuddyScanResult,
+  type CommentersFound,
   type CommentsReport,
   type FillRequest,
   type FillResult,
   type MyCommentsReport,
   type ReplyFillRequest,
   type ScanCommentsRequest,
-  type ScanDiag
+  type ScanDiag,
+  type ScanPageLinksRequest
 } from '@shared/naver-frame'
 import { cboxLogNo, parseBlogId, parsePostRef } from '@shared/blog-id'
-import { blogHomeId } from '@shared/buddy'
+import { anyBlogIdFromUrl, blogHomeId } from '@shared/buddy'
 import { parseCommentInfo, toIso, type VisitorComment } from '@shared/visitors'
 import type { PostContent } from '@shared/prompt'
 import { putText } from './fill-text'
@@ -35,6 +43,27 @@ const isMobileComments =
   /\/PostView\.naver$/i.test(location.pathname) && location.hostname === 'm.blog.naver.com' && new URLSearchParams(location.search).get('modal') === 'comment'
 
 const isBlogPage = location.hostname === 'blog.naver.com' || location.hostname === 'm.blog.naver.com'
+/** 서로이웃 신청서 (모바일 AngularJS). 최종 확인 버튼은 누르지 않는다 (CLAUDE.md 원칙 1) */
+const isBuddyAddForm =
+  location.hostname === 'm.blog.naver.com' && /\/BuddyAddForm\.naver\/?$/i.test(location.pathname)
+
+function isTopFrame(): boolean {
+  try {
+    return window.top === window
+  } catch {
+    return false
+  }
+}
+
+/** 로그인으로 넘어간 신청서인지. 비밀번호 입력값은 읽지 않는다. */
+function isBuddyLogin(): boolean {
+  if (location.hostname !== 'nid.naver.com') return false
+  try {
+    return /BuddyAddForm/i.test(decodeURIComponent(location.search))
+  } catch {
+    return false
+  }
+}
 
 // "PostView.naver?blogId=…&logNo=…"와 "m.blog.naver.com/{id}/{logNo}" 모두. 첫 화면에는 글 번호가 없다
 const blogId = parseBlogId(location.href) ?? ''
@@ -443,5 +472,270 @@ if (isMobileComments && blogId && logNo) {
     if (req.logNo !== logNo || answered.has(req.requestId)) return
     answered.add(req.requestId)
     void scanComments(req).catch(() => report(req.requestId, 'none'))
+  })
+}
+
+// ───────── 서로이웃 신청서 (BuddyAddForm) ─────────
+
+function buddyBlogId(): string {
+  return parseBlogId(new URLSearchParams(location.search).get('blogId') ?? '') ?? ''
+}
+
+/** 로그인 화면으로 넘어간 경우, 원래 신청서의 blogId를 주소에서만 찾는다 (비밀번호는 읽지 않는다) */
+function loginBuddyBlogId(): string {
+  try {
+    const decoded = decodeURIComponent(location.search)
+    const m = decoded.match(/blogId=([a-z0-9_-]+)/i)
+    return m ? (parseBlogId(m[1]) ?? '') : ''
+  } catch {
+    return ''
+  }
+}
+
+/** #_alertLayer는 숨겨 둔 채 남는 경우가 있어 보이는 글자만 읽는다 */
+function readAlertText(): string {
+  const layer = document.querySelector<HTMLElement>(SEL.alertLayer)
+  if (!layer) return ''
+  const style = window.getComputedStyle(layer)
+  if (style.display === 'none' || style.visibility === 'hidden') return ''
+  return norm(layer.querySelector(SEL.alertText)?.textContent ?? layer.textContent ?? '').slice(0, 300)
+}
+
+function readBuddyGroups(): BuddyFormState['groups'] {
+  const out: BuddyFormState['groups'] = []
+  for (const o of document.querySelectorAll<HTMLOptionElement>(`${SEL.buddyGroupSelect} option`)) {
+    const id = o.value.trim()
+    if (!id) continue
+    out.push({ id, name: norm(o.textContent ?? '') || id })
+  }
+  return out
+}
+
+function readBuddyState(): BuddyFormState {
+  const form = document.querySelector(SEL.buddyAddForm)
+  const alert = readAlertText()
+  const login = isBuddyLogin() || document.querySelector('input[type="password"]') !== null
+  return {
+    blogId: isBuddyAddForm ? buddyBlogId() : loginBuddyBlogId(),
+    targetName: norm(document.querySelector<HTMLElement>(SEL.buddyTargetName)?.textContent ?? '').slice(0, 40),
+    groups: readBuddyGroups(),
+    bothDisabled: document.querySelector<HTMLInputElement>(SEL.bothBuddyRadio)?.disabled === true,
+    state: alert ? 'alert' : form ? 'form' : login ? 'login' : 'unknown',
+    alert
+  }
+}
+
+function sendBuddyState(): void {
+  ipcRenderer.send(NAVER_FRAME.buddyFormState, readBuddyState() satisfies BuddyFormState)
+}
+
+async function watchBuddyForm(): Promise<void> {
+  // AngularJS가 폼이나 안내 레이어를 그릴 때까지 기다린다
+  await waitFor(
+    () =>
+      document.querySelector(SEL.buddyAddForm) ||
+      readAlertText() ||
+      isBuddyLogin() ||
+      document.querySelector('input[type="password"]')
+        ? true
+        : null,
+    15_000,
+    200
+  )
+  // 폼이 보이면 그룹 옵션이 채워질 시간도 잠깐 기다린다
+  if (document.querySelector(SEL.buddyAddForm)) {
+    await waitFor(() => (readBuddyGroups().length > 0 ? true : null), 1500, 150)
+  }
+  const initialGroups = readBuddyGroups().length
+  sendBuddyState()
+  // 그룹 목록이 뒤늦게 채워진 경우에만 한 번 더 보낸다 (불필요한 중복 채우기 방지)
+  setTimeout(() => {
+    if (document.querySelector(SEL.buddyAddForm) && readBuddyGroups().length !== initialGroups) {
+      sendBuddyState()
+    }
+  }, 800)
+}
+
+async function fillBuddyForm(req: BuddyFormFillRequest): Promise<void> {
+  const send = (outcome: BuddyFormFillResult['outcome']): void => {
+    ipcRenderer.send(NAVER_FRAME.buddyFormFillResult, { requestId: req.requestId, outcome } satisfies BuddyFormFillResult)
+  }
+  const form = await waitFor(() => document.querySelector(SEL.buddyAddForm), 15_000, 200)
+  if (!form) {
+    send(isBuddyLogin() || document.querySelector('input[type="password"]') ? 'login' : 'no-form')
+    return
+  }
+  const radio = document.querySelector<HTMLInputElement>(SEL.bothBuddyRadio)
+  if (!radio) {
+    send('no-form')
+    return
+  }
+  if (radio.disabled) {
+    send('both-disabled')
+    return
+  }
+  // AngularJS가 .add_msg를 펼치도록 click과 change를 모두 보낸다 (원칙 1이 허용한 조작)
+  radio.checked = true
+  radio.dispatchEvent(new Event('click', { bubbles: true }))
+  radio.dispatchEvent(new Event('change', { bubbles: true }))
+  await sleep(150)
+
+  let outcome: BuddyFormFillResult['outcome'] = 'filled'
+  const wantId = req.groupId.trim()
+  const wantName = norm(req.groupName ?? '')
+  if (wantId || wantName) {
+    const select = document.querySelector<HTMLSelectElement>(SEL.buddyGroupSelect)
+    const options = select ? [...select.options] : []
+    const option =
+      (wantId ? options.find((o) => o.value === wantId) : undefined) ??
+      (wantName ? options.find((o) => norm(o.textContent ?? '') === wantName) : undefined)
+    if (select && option) {
+      select.value = option.value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    } else {
+      outcome = 'no-group'
+    }
+  }
+
+  const textarea = await waitFor(() => document.querySelector<HTMLTextAreaElement>(SEL.buddyInvite), 4000, 100)
+  if (textarea) {
+    textarea.value = req.inviteMessage.slice(0, 400)
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    textarea.dispatchEvent(new Event('change', { bubbles: true }))
+  } else if (outcome === 'filled') {
+    outcome = 'unknown'
+  }
+  send(outcome)
+}
+
+/**
+ * 사용자가 최종 확인(a.btn_ok)을 직접 누른 뒤의 결과를 지켜본다.
+ * 클릭은 capture 단계에서 감지만 하고 기본 동작은 막지 않는다. 절대 대신 누르지 않는다.
+ */
+let buddySubmitWatching = false
+function onBuddyConfirmClick(): void {
+  if (buddySubmitWatching) return
+  const blogId = buddyBlogId()
+  if (!blogId) return
+  buddySubmitWatching = true
+  const started = Date.now()
+  let finished = false
+  const finish = (outcome: BuddyFormSubmitResult['outcome'], alert: string): void => {
+    if (finished) return
+    finished = true
+    clearInterval(timer)
+    buddySubmitWatching = false
+    ipcRenderer.send(NAVER_FRAME.buddyFormSubmitResult, { blogId, outcome, alert } satisfies BuddyFormSubmitResult)
+  }
+  const timer = setInterval(() => {
+    const alert = readAlertText()
+    if (alert) {
+      finish('alert', alert)
+      return
+    }
+    const elapsed = Date.now() - started
+    if (elapsed > 400 && !document.querySelector(SEL.buddyAddForm)) {
+      // 완료는 ui-view 안에 완료 화면이 그려지고 안내 레이어가 없을 때만 인정한다
+      const view = document.querySelector(SEL.buddyUiView)
+      if (view && view.children.length > 0 && !readAlertText()) {
+        finish('completed', '')
+        return
+      }
+    }
+    if (elapsed > 10_000) {
+      clearInterval(timer)
+      buddySubmitWatching = false
+    }
+  }, 200)
+}
+
+if (isBuddyAddForm && isTopFrame()) {
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', () => void watchBuddyForm())
+  else void watchBuddyForm()
+  ipcRenderer.on(NAVER_FRAME.buddyFormFill, (_e, req: BuddyFormFillRequest) => {
+    const current = buddyBlogId()
+    if (req.blogId && current && req.blogId !== current) return
+    void fillBuddyForm(req)
+  })
+  // 최종 확인 버튼은 사용자가 누른다. 우리는 누른 사실만 감지한다.
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (e.target instanceof Element && e.target.closest(SEL.buddyConfirm)) onBuddyConfirmClick()
+    },
+    true
+  )
+} else if (isBuddyLogin() && isTopFrame()) {
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', () => void watchBuddyForm())
+  else void watchBuddyForm()
+}
+
+// ───────── 열린 글의 펼쳐진 댓글 작성자와 댓글 발췌 (후보 판단용) ─────────
+// 사용자가 이미 펼쳐 둔 목록에서만 읽는다. 아무 버튼도 누르지 않는다.
+function readCommenters(): { blogId: string; name: string; comment: string }[] {
+  const out: { blogId: string; name: string; comment: string }[] = []
+  const seen = new Set<string>()
+  for (const li of document.querySelectorAll<HTMLElement>(SEL.commentItem)) {
+    const info = parseCommentInfo(li.getAttribute('data-info'))
+    if (!info || info.mine || info.deleted) continue
+    const href = li.querySelector<HTMLAnchorElement>(SEL.commentProfile)?.getAttribute('href') ?? ''
+    const id = anyBlogIdFromUrl(href)
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push({
+      blogId: id,
+      name: norm(li.querySelector<HTMLElement>(SEL.commentNick)?.innerText ?? '').slice(0, 40),
+      comment: norm(li.querySelector<HTMLElement>(SEL.commentText)?.innerText ?? '').slice(0, 300)
+    })
+  }
+  return out
+}
+
+let commentersStarted = false
+function watchCommenters(): void {
+  if (commentersStarted || !document.body) return
+  commentersStarted = true
+  const known = new Set<string>()
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const check = (): void => {
+    timer = null
+    const fresh = readCommenters().filter((c) => !known.has(c.blogId))
+    if (fresh.length === 0) return
+    for (const c of fresh) known.add(c.blogId)
+    ipcRenderer.send(NAVER_FRAME.commentersFound, {
+      pageBlogId: blogId,
+      pageTitle: postTitle(),
+      url: location.href,
+      commenters: fresh
+    } satisfies CommentersFound)
+  }
+  new MutationObserver(() => {
+    timer ??= setTimeout(check, 800)
+  }).observe(document.body, { childList: true, subtree: true })
+  check()
+}
+
+if (isBlogPage && !isBuddyAddForm && !isMobileComments) {
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', watchCommenters)
+  else watchCommenters()
+}
+
+// ───────── 웹뷰에서 자동 담기: 지금 보이는 화면의 블로그 링크 (PC mainFrame iframe 포함) ─────────
+if (/(^|\.)blog\.naver\.com$/i.test(location.hostname) || /^search\.naver\.com$/i.test(location.hostname)) {
+  ipcRenderer.on(NAVER_FRAME.scanPageLinks, (_e, req: ScanPageLinksRequest) => {
+    if (isBuddyAddForm) return
+    const links: BrowseLinksFound['links'] = []
+    for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      if (!a.getClientRects().length) continue
+      if (!/^https?:\/\/(m\.)?blog\.naver\.com\//i.test(a.href)) continue
+      if (/BuddyAddForm\.naver/i.test(a.href)) continue
+      links.push({ href: a.href, text: norm(a.innerText || a.title || '').slice(0, 80) })
+      if (links.length >= 2000) break
+    }
+    ipcRenderer.send(NAVER_FRAME.browseLinksFound, {
+      requestId: req.requestId,
+      url: location.href,
+      links
+    } satisfies BrowseLinksFound)
   })
 }

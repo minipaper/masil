@@ -1,5 +1,14 @@
 import { ipcMain, session, type IpcMainEvent, type WebContents, type WebFrameMain } from 'electron'
-import { NAVER_FRAME, FILL_MESSAGE, type CommentsReport, type FillResult, type MyCommentsReport, type SubmitClick, type SubmitResult } from '@shared/naver-frame'
+import {
+  NAVER_FRAME,
+  FILL_MESSAGE,
+  type CommentersFound,
+  type CommentsReport,
+  type FillResult,
+  type MyCommentsReport,
+  type SubmitClick,
+  type SubmitResult
+} from '@shared/naver-frame'
 import { parsePostRef } from '@shared/blog-id'
 import { NAVER_PARTITION } from '@shared/policy'
 import { REPLY_TONES, type DraftContext, type PostContent } from '@shared/prompt'
@@ -22,6 +31,10 @@ interface Events {
   replies: (s: RepliesState | null) => void
   /** 웹뷰가 읽어 보낸 내 글 댓글 (답방 확인 응답 포함) */
   commentsReport: (r: CommentsReport) => void
+  /** 내 글에 달린 댓글 작성자와 댓글 발췌 (서로이웃 후보 자동 수집, 추가 요청 없음) */
+  visitorComments: (rows: { blogId: string; nick: string; text?: string; postTitle?: string }[]) => void
+  /** 사용자가 연 글의 이미 펼쳐진 댓글 작성자 (서로이웃 후보 자동 수집) */
+  commentersFound: (r: CommentersFound) => void
 }
 
 const keyOf = (blogId: string, logNo: string): string => `${blogId}/${logNo}`
@@ -87,6 +100,7 @@ export class PostSession {
       if (!r.requestId && r.state === 'comments' && r.comments.length > 0) {
         const title = r.title || (this.content?.logNo === r.logNo ? this.content.title : '')
         if (repo.upsertVisitorComments(db, r.comments.map((c) => ({ ...c, postTitle: title }))) > 0) this.events.dataChanged()
+        this.events.visitorComments(r.comments.map((c) => ({ blogId: c.blogId, nick: c.nick, text: c.text, postTitle: title })))
       }
       this.events.commentsReport(r)
       if (this.replies?.logNo === r.logNo) this.mergeReplies(r)
@@ -135,6 +149,11 @@ export class PostSession {
       if (!repo.recordMyComments(db, r.blogId, r.items)) return
       this.events.dataChanged()
       this.events.commentsChanged(r.blogId)
+    })
+
+    listen<CommentersFound>(NAVER_FRAME.commentersFound, (e, r) => {
+      if (!fromNaver(e) || !r?.commenters?.length) return
+      this.events.commentersFound(r)
     })
 
     listen<{ blogId: string; logNo: string; liked: boolean }>(NAVER_FRAME.like, (e, l) => {

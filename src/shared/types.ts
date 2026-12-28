@@ -79,6 +79,42 @@ export interface AiSettings {
   examples: { recent: number; neighbor: number; pairs: number }
 }
 
+/** 서로이웃 후보함 (docs/DECISIONS.md "서로이웃 후보함과 신청 도우미") */
+export type BuddyCandidateStatus = 'pending' | 'requested' | 'unavailable' | 'dismissed'
+export type BuddyCandidateSource = 'visitor' | 'post-comment' | 'browse' | 'manual'
+
+export interface BuddyGroup {
+  id: string
+  name: string
+}
+
+export interface BuddyAddSettings {
+  /** 신청 멘트 (최대 400자) */
+  inviteMessage: string
+  /** 신청 화면에서 고를 이웃 그룹 */
+  groupId: string
+  groupName: string
+  /** 신청 화면을 열 때 읽어 둔 그룹 목록 */
+  knownGroups: BuddyGroup[]
+  /** 웹뷰에서 보고 있는 화면의 블로그 링크를 후보로 담기 */
+  autoCollectBrowse: boolean
+}
+
+export interface BuddyCandidateEntry {
+  blogId: string
+  name: string
+  source: BuddyCandidateSource
+  status: BuddyCandidateStatus
+  note: string
+  /** 후보가 남긴 댓글 발췌 (AI·엉뚱한 댓글 거르기용, 로컬 전용) */
+  sampleComment: string
+  /** 그 댓글이 달렸던 글 제목 */
+  samplePostTitle: string
+  discoveredAt: string
+  requestedAt: string | null
+  updatedAt: string
+}
+
 export interface Settings {
   checkIntervalMinutes: number
   quietHours: QuietHours
@@ -89,6 +125,8 @@ export interface Settings {
   /** 답방 확인에서 여는 내 최신 글 수 */
   replyCheckPosts: number
   ai: AiSettings
+  /** 서로이웃 신청 도우미 */
+  buddyAdd: BuddyAddSettings
   /** API 키 저장 여부 (키 자체는 renderer로 보내지 않는다) */
   hasApiKey: boolean
 }
@@ -287,4 +325,36 @@ export interface RepliesState {
   items: ReplyItem[]
   /** 댓글 영역이 아직 펼쳐지지 않아 읽지 못했다 */
   needsOpen: boolean
+}
+
+// ───────── 서로이웃 신청 도우미 ─────────
+
+export type BuddyRunMode = 'idle' | 'single' | 'continuous'
+export type BuddyFillStatus =
+  | 'idle'
+  | 'opening'
+  | 'filling'
+  | 'filled'
+  | 'alert'
+  | 'completed'
+  | 'unavailable'
+  | 'error'
+
+/** 신청 도우미의 지금 상태 (renderer 안내 배너) */
+export interface BuddyAddState {
+  running: boolean
+  mode: BuddyRunMode
+  currentBlogId: string | null
+  targetName: string
+  /** 현재 후보가 남겼던 댓글 발췌 (없으면 빈 문자열) */
+  sampleComment: string
+  samplePostTitle: string
+  status: BuddyFillStatus
+  message: string | null
+  /** 네이버가 띄운 오류·제한 안내 (#_alertLayer) */
+  alert: string | null
+  pendingCount: number
+  /** 연속 모드에서 지금 위치 (1부터) */
+  position: { index: number; total: number } | null
+  groups: BuddyGroup[]
 }

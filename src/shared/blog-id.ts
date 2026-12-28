@@ -83,6 +83,14 @@ export function mobileCommentsUrl(blogId: string, logNo: string): string {
   return `https://m.blog.naver.com/PostView.naver?blogId=${encodeURIComponent(blogId)}&logNo=${logNo}&modal=comment`
 }
 
+/**
+ * 서로이웃 신청서 (모바일 AngularJS 화면). 사용자가 "신청 열기"/"서이추 시작"을 눌렀을 때만 연다.
+ * 최종 확인 버튼(a.btn_ok)은 앱이 누르지 않는다 (CLAUDE.md 원칙 1).
+ */
+export function mobileBuddyAddUrl(blogId: string): string {
+  return `https://m.blog.naver.com/BuddyAddForm.naver?blogId=${encodeURIComponent(blogId)}`
+}
+
 export function rssUrl(blogId: string): string {
   return `https://rss.blog.naver.com/${blogId}.xml`
 }

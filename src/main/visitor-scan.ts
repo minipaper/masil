@@ -26,6 +26,8 @@ interface VisitorScanEvents {
   dataChanged: () => void
   /** 자동 확인으로 새로 답방할 집이 생겼다 (알림은 main에서 띄운다) */
   newPendingVisits: (items: ReturnVisitItem[]) => void
+  /** 읽은 댓글 작성자 중 비이웃을 서로이웃 후보로 담는다 (추가 요청 없음) */
+  visitorComments: (rows: { blogId: string; nick: string; text?: string; postTitle?: string }[]) => void
 }
 
 /**
@@ -202,9 +204,13 @@ export class VisitorScan {
         }
         if (report?.state === 'comments') {
           // 글을 여는 사이 PostSession도 같은 댓글을 저장할 수 있어서, 새로 저장한 수가 아니라 읽은 수를 센다
+          const postTitle = report.title || p.title
           repo.upsertVisitorComments(
             this.db,
-            report.comments.map((c) => ({ ...c, postTitle: report.title || p.title }))
+            report.comments.map((c) => ({ ...c, postTitle }))
+          )
+          this.events.visitorComments(
+            report.comments.map((c) => ({ blogId: c.blogId, nick: c.nick, text: c.text, postTitle }))
           )
           found += report.comments.length
           read++

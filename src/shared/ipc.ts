@@ -45,6 +45,17 @@ export const IPC = {
   repliesGenerate: 'replies:generate',
   repliesFill: 'replies:fill',
   findMyBlog: 'naver:find-my-blog',
+  buddyList: 'buddy:list',
+  buddyAdd: 'buddy:add',
+  buddyOpen: 'buddy:open',
+  buddyStart: 'buddy:start',
+  buddyStop: 'buddy:stop',
+  buddyNext: 'buddy:next',
+  buddySkip: 'buddy:skip',
+  buddySetStatus: 'buddy:setStatus',
+  buddyRemove: 'buddy:remove',
+  buddyScanPage: 'buddy:scan-page',
+  buddyState: 'buddy:state',
   dataExport: 'data:export',
   dataImport: 'data:import',
   appInfo: 'app:info',
@@ -67,6 +78,8 @@ export const IPC = {
   evReplies: 'ev:replies',
   /** main에서 설정이 바뀜 (내 블로그 찾기 등) */
   evSettings: 'ev:settings',
+  /** 서로이웃 후보함·신청 도우미 상태가 바뀜 */
+  evBuddy: 'ev:buddy',
   evUpdate: 'ev:update'
 } as const
 

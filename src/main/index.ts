@@ -10,6 +10,7 @@ import { isSameDay } from '@shared/format'
 import { isQuietTime, summarizeNewPosts } from '@shared/schedule'
 import type { Post, ReturnVisitItem, Settings } from '@shared/types'
 import { toChromeUserAgent } from '@shared/user-agent'
+import { BuddyAddController } from './buddy-add'
 import { closeDb, getDb } from './db'
 import { registerIpc } from './ipc'
 import { NeighborImport } from './neighbor-import'
@@ -35,6 +36,7 @@ let postSession: PostSession | null = null
 let tray: Tray | null = null
 let checker: RssChecker | null = null
 let visitorScan: VisitorScan | null = null
+let buddyAdd: BuddyAddController | null = null
 let updater: Updater | null = null
 let quitting = false
 /** 앱을 켠 뒤 한 번 자동 답방 확인을 부르는 타이머 */
@@ -146,9 +148,17 @@ function onNaverNavigate(url: string): void {
     const id = blogHomeId(url)
     if (id) {
       findingMyBlogUntil = 0
-      send(IPC.evSettings, updateSettings(getDb(), { myBlogId: id }))
+      const db = getDb()
+      const next = updateSettings(db, { myBlogId: id })
+      // 내 블로그를 찾았으면 예전에 후보로 들어갔던 내 블로그를 빼고, 비이웃 댓글을 채운다
+      repo.deleteBuddyCandidate(db, id)
+      repo.backfillBuddyCandidatesFromVisitors(db, id)
+      buddyAdd?.onSettingsChanged(next)
+      if (buddyAdd) send(IPC.evBuddy, buddyAdd.getState())
+      send(IPC.evSettings, next)
     }
   }
+  buddyAdd?.onNavigate(url)
   const ref = parsePostRef(url)
   postSession?.onNavigate(ref)
   if (!ref) return
@@ -216,6 +226,8 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform === 'win32') app.setAppUserModelId('com.minipaper.masil')
     const db = getDb()
     prepareNaverSession()
+    // 예전에 답방 확인으로 읽어 둔 비이웃 댓글을 후보함에 채운다 (추가 요청 없음)
+    repo.backfillBuddyCandidatesFromVisitors(db, getSettings(db).myBlogId)
 
     const startHidden = process.argv.includes(START_HIDDEN_FLAG)
     mainWindow = createMainWindow(startHidden)
@@ -230,12 +242,21 @@ if (!app.requestSingleInstanceLock()) {
       },
       dataChanged,
       replies: (s) => send(IPC.evReplies, s),
-      commentsReport: (r) => visits.handleReport(r)
+      commentsReport: (r) => visits.handleReport(r),
+      visitorComments: (rows) => buddy.onVisitorComments(rows),
+      commentersFound: (r) => buddy.onCommentersFound(r)
     })
+    const buddy = (buddyAdd = new BuddyAddController({
+      db,
+      naver: () => naverView,
+      emit: (s) => send(IPC.evBuddy, s),
+      settingsChanged: (s) => send(IPC.evSettings, s)
+    }))
     const visits = (visitorScan = new VisitorScan(db, () => mainWindow, {
       status: (s) => send(IPC.evVisitStatus, s),
       dataChanged,
-      newPendingVisits: notifyNewVisits
+      newPendingVisits: notifyNewVisits,
+      visitorComments: (rows) => buddy.onVisitorComments(rows)
     }))
     const style = new StyleService(db, (s) => send(IPC.evStyle, s))
     const importer = new NeighborImport(
@@ -269,6 +290,10 @@ if (!app.requestSingleInstanceLock()) {
       onSettingsChanged: (s) => {
         checker?.reschedule()
         postSession?.onSettingsChanged()
+        buddy.onSettingsChanged(s)
+        if (s.myBlogId) repo.deleteBuddyCandidate(db, s.myBlogId)
+        repo.backfillBuddyCandidatesFromVisitors(db, s.myBlogId)
+        send(IPC.evBuddy, buddy.getState())
         applyLoginItem(s)
       },
       style,
@@ -276,7 +301,8 @@ if (!app.requestSingleInstanceLock()) {
       visits,
       window: () => mainWindow,
       findMyBlog,
-      updater
+      updater,
+      buddy
     })
 
     tray = createTray({

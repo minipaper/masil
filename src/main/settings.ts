@@ -1,6 +1,7 @@
 import { REPLY_CHECK_POSTS } from '@shared/visitors'
 import { parseBlogId } from '@shared/blog-id'
 import { safeStorage } from 'electron'
+import { DEFAULT_BUDDY_ADD, normalizeBuddyAdd } from '@shared/buddy'
 import { DEFAULT_CHECK_INTERVAL_MINUTES, clampCheckInterval } from '@shared/policy'
 import { DEFAULT_TONES, MAX_TONES, TONE_PRESETS } from '@shared/prompt'
 import type { AiSettings, Settings } from '@shared/types'
@@ -26,7 +27,8 @@ export const DEFAULT_SETTINGS: StoredSettings = {
   paneWidths: { left: 352, right: 380 },
   rightCollapsed: false,
   replyCheckPosts: REPLY_CHECK_POSTS.default,
-  ai: DEFAULT_AI
+  ai: DEFAULT_AI,
+  buddyAdd: DEFAULT_BUDDY_ADD
 }
 
 const KEY = 'app'
@@ -61,7 +63,8 @@ function normalize(s: StoredSettings): StoredSettings {
         neighbor: clampInt(ai.examples?.neighbor, 0, 10, 3),
         pairs: clampInt(ai.examples?.pairs, 0, 10, 3)
       }
-    }
+    },
+    buddyAdd: normalizeBuddyAdd(s.buddyAdd)
   }
 }
 
@@ -72,7 +75,8 @@ function readStored(db: DB): StoredSettings {
     ...saved,
     quietHours: { ...DEFAULT_SETTINGS.quietHours, ...saved.quietHours },
     paneWidths: { ...DEFAULT_SETTINGS.paneWidths, ...saved.paneWidths },
-    ai: { ...DEFAULT_AI, ...saved.ai, examples: { ...DEFAULT_AI.examples, ...saved.ai?.examples } }
+    ai: { ...DEFAULT_AI, ...saved.ai, examples: { ...DEFAULT_AI.examples, ...saved.ai?.examples } },
+    buddyAdd: { ...DEFAULT_BUDDY_ADD, ...saved.buddyAdd }
   })
 }
 
@@ -88,7 +92,8 @@ export function updateSettings(db: DB, patch: Partial<Settings>): Settings {
     ...rest,
     quietHours: { ...cur.quietHours, ...rest.quietHours },
     paneWidths: { ...cur.paneWidths, ...rest.paneWidths },
-    ai: { ...cur.ai, ...rest.ai, examples: { ...cur.ai.examples, ...rest.ai?.examples } }
+    ai: { ...cur.ai, ...rest.ai, examples: { ...cur.ai.examples, ...rest.ai?.examples } },
+    buddyAdd: { ...cur.buddyAdd, ...rest.buddyAdd }
   })
   writeSetting(db, KEY, next)
   return getSettings(db)

@@ -3,7 +3,7 @@ import { ipcMain } from 'electron'
 import { addressToUrl, parseBlogId } from '@shared/blog-id'
 import { IPC, type NaverNav } from '@shared/ipc'
 import type { BrowserWindow } from 'electron'
-import type { AddNeighborResult, NeighborPatch, Rect, Settings } from '@shared/types'
+import type { AddNeighborResult, BuddyCandidateStatus, NeighborPatch, Rect, Settings } from '@shared/types'
 import { app } from 'electron'
 import { exportData, importData } from './backup'
 import type { Updater } from './updater'
@@ -13,6 +13,7 @@ import type { DB } from './db'
 import { describeAiError, listModels, testConnection } from './ai'
 import type { NaverView } from './naver-view'
 import type { PostSession } from './post-session'
+import { isBuddyCandidateStatus, type BuddyAddController } from './buddy-add'
 import * as repo from './repo'
 import { registerNeighbor, type RssChecker } from './rss-checker'
 import { getApiKey, getSettings, setApiKey, updateSettings } from './settings'
@@ -33,6 +34,7 @@ interface Ctx {
   /** 웹뷰에서 "내 블로그"를 열어 ID를 알아낸다 */
   findMyBlog: () => void
   updater: Updater
+  buddy: BuddyAddController
 }
 
 const REASON_TEXT: Record<'duplicate' | 'not-found' | 'network' | 'self', string> = {
@@ -172,6 +174,21 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle(IPC.importCancel, () => ctx.importer.cancel())
   ipcMain.handle(IPC.importStatus, () => ctx.importer.status())
   ipcMain.handle(IPC.findMyBlog, () => ctx.findMyBlog())
+
+  // ── 서로이웃 후보함과 신청 도우미 ──
+  ipcMain.handle(IPC.buddyList, () => ctx.buddy.list())
+  ipcMain.handle(IPC.buddyAdd, (_e, input: string) => ctx.buddy.addManual(String(input ?? '')))
+  ipcMain.handle(IPC.buddyOpen, (_e, blogId: string) => ctx.buddy.open(String(blogId ?? '')))
+  ipcMain.handle(IPC.buddyStart, () => ctx.buddy.start())
+  ipcMain.handle(IPC.buddyStop, () => ctx.buddy.stop())
+  ipcMain.handle(IPC.buddyNext, () => ctx.buddy.next())
+  ipcMain.handle(IPC.buddySkip, () => ctx.buddy.skip())
+  ipcMain.handle(IPC.buddySetStatus, (_e, blogId: string, status: string, note?: string) => {
+    if (isBuddyCandidateStatus(status)) ctx.buddy.setStatus(String(blogId ?? ''), status as BuddyCandidateStatus, note)
+  })
+  ipcMain.handle(IPC.buddyRemove, (_e, blogId: string) => ctx.buddy.remove(String(blogId ?? '')))
+  ipcMain.handle(IPC.buddyScanPage, () => ctx.buddy.scanNow())
+  ipcMain.handle(IPC.buddyState, () => ctx.buddy.getState())
 
   // ── 백업 ──
   ipcMain.handle(IPC.dataExport, () => exportData(db, ctx.window()))

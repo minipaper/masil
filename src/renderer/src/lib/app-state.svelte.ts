@@ -1,6 +1,8 @@
 import { buildRollView, lastCommentMap, normalizeRollSort, roundOrder, type RollFilter, type RollSort } from '@shared/roll'
 import { pickNextInRound, summarizeRound } from '@shared/round'
 import type {
+  BuddyAddState,
+  BuddyCandidateEntry,
   CheckStatus,
   CommentRecord,
   CurrentPost,
@@ -14,7 +16,7 @@ import type {
   VisitScanStatus
 } from '@shared/types'
 
-export type LeftTab = 'today' | 'neighbors' | 'quiet'
+export type LeftTab = 'today' | 'neighbors' | 'quiet' | 'buddy'
 
 const api = window.masil
 
@@ -69,6 +71,12 @@ class AppState {
   settingsOpen = $state(false)
   /** 이웃 가져오기 패널 (왼쪽) */
   importOpen = $state(false)
+  /** 서로이웃 후보함과 신청 도우미 */
+  buddy = $state<BuddyAddState | null>(null)
+  buddyCandidates = $state<BuddyCandidateEntry[]>([])
+  buddyPendingCount = $derived(
+    this.buddy?.pendingCount ?? this.buddyCandidates.filter((c) => c.status === 'pending').length
+  )
   /** 마실 모드: 시작 시각과 시작할 때 남은 글 수 */
   round = $state<{ startedAt: string; total: number; visited: number[] } | null>(null)
   roundFinished = $state(false)
@@ -119,7 +127,10 @@ class AppState {
   pendingOthers = $derived(this.roundQueue.filter((p) => p.id !== this.selectedPostId).length)
 
   async init(): Promise<void> {
-    api.onDataChanged(() => void this.refresh())
+    api.onDataChanged(() => {
+      void this.refresh()
+      void this.refreshBuddy()
+    })
     api.onSelectPost((id) => {
       this.selectedPostId = id
       this.leftTab = 'today'
@@ -138,6 +149,10 @@ class AppState {
       if (!s.running) void this.refresh()
     })
     api.onSettings((s) => (this.settings = s))
+    api.onBuddyState((s) => {
+      this.buddy = s
+      void this.refreshBuddy()
+    })
     api.onCommentConfirmed((c) => {
       // 마실 중이면 등록이 확인된 뒤 잠깐 보여 주고 다음 글로
       if (this.round && this.currentPost?.blogId === c.blogId && this.currentPost.logNo === c.logNo) {
@@ -148,15 +163,18 @@ class AppState {
       if (blogId === this.historyBlogId) void this.loadHistory()
     })
 
-    const [settings, check, naver, current, drafts, replies, visitStatus] = await Promise.all([
-      api.settings.get(),
-      api.check.status(),
-      api.naver.state(),
-      api.drafts.current(),
-      api.drafts.state(),
-      api.replies.state(),
-      api.visits.status()
-    ])
+    const [settings, check, naver, current, drafts, replies, visitStatus, buddy, buddyCandidates] =
+      await Promise.all([
+        api.settings.get(),
+        api.check.status(),
+        api.naver.state(),
+        api.drafts.current(),
+        api.drafts.state(),
+        api.replies.state(),
+        api.visits.status(),
+        api.buddy.state(),
+        api.buddy.list()
+      ])
     this.replies = replies
     this.visitStatus = visitStatus
     this.settings = settings
@@ -164,7 +182,13 @@ class AppState {
     this.naver = naver
     this.currentPost = current
     this.drafts = drafts
+    this.buddy = buddy
+    this.buddyCandidates = buddyCandidates
     await this.refresh()
+  }
+
+  async refreshBuddy(): Promise<void> {
+    this.buddyCandidates = await api.buddy.list()
   }
 
   async loadHistory(): Promise<void> {

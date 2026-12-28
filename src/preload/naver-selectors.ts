@@ -56,7 +56,22 @@ export const SEL = {
    * 이웃 관리 화면의 이웃 목록 영역 후보 (로그인 상태에서만 보여 아직 실제 구조를 확인하지 못했다).
    * 못 찾으면 문서 전체의 블로그 링크를 읽고, 사용자가 목록에서 고르게 한다.
    */
-  buddyList: ['#buddyListManageForm', '.buddy_list', '.list_buddy', '#buddylist', 'table.tbl_buddy', '.buddy_manage table']
+  buddyList: ['#buddyListManageForm', '.buddy_list', '.list_buddy', '#buddylist', 'table.tbl_buddy', '.buddy_manage table'],
+
+  /**
+   * 서로이웃 신청서 (모바일 AngularJS, 확인: 2026-12-28).
+   * 최종 확인 버튼(a.btn_ok)은 사용자가 직접 누른다. 앱은 capture 리스너로 감지만 한다.
+   */
+  buddyAddForm: 'form#buddyAddForm',
+  buddyRadio: 'input#buddyRadio',
+  bothBuddyRadio: 'input#bothBuddyRadio',
+  buddyGroupSelect: 'select#buddyGroupSelect',
+  buddyInvite: '.add_msg textarea.textarea_t1',
+  buddyTargetName: '.set_txt_t1 .name em',
+  buddyConfirm: 'a.btn_ok',
+  alertLayer: '#_alertLayer',
+  alertText: '#_alertLayer p',
+  buddyUiView: 'ui-view'
 } as const
 
 export function first(selectors: readonly string[], root: ParentNode = document): HTMLElement | null {
