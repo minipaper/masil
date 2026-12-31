@@ -25,11 +25,13 @@ import {
   type CommentsReport,
   type FillRequest,
   type FillResult,
+  type LikesReport,
   type MyCommentsReport,
   type ReplyFillRequest,
   type ScanBuddyManageRequest,
   type ScanCommentsRequest,
   type ScanDiag,
+  type ScanLikesRequest,
   type ScanPageLinksRequest
 } from '@shared/naver-frame'
 import { cboxLogNo, parseBlogId, parsePostRef } from '@shared/blog-id'
@@ -45,6 +47,9 @@ const isMobileComments =
   /\/PostView\.naver$/i.test(location.pathname) && location.hostname === 'm.blog.naver.com' && new URLSearchParams(location.search).get('modal') === 'comment'
 
 const isBlogPage = location.hostname === 'blog.naver.com' || location.hostname === 'm.blog.naver.com'
+/** 답방 확인이 여는 내 글의 공감한 블로거 목록 화면. 읽기만 한다 (2026-12-31) */
+const isSympathyList =
+  location.hostname === 'blog.naver.com' && /\/SympathyHistoryList\.naver$/i.test(location.pathname)
 /** 서로이웃 신청서 (모바일 AngularJS). 최종 확인 버튼은 누르지 않는다 (CLAUDE.md 원칙 1) */
 const isBuddyAddForm =
   location.hostname === 'm.blog.naver.com' && /\/BuddyAddForm\.naver\/?$/i.test(location.pathname)
@@ -400,18 +405,26 @@ function watchMine(): void {
   check()
 }
 
-function onLikeClick(): void {
+function onLikeClick(btn: Element): void {
+  const post = logNoOf(btn) || logNo
   // 공감 상태는 네이버가 바꾼 뒤에 읽는다
-  setTimeout(() => ipcRenderer.send(NAVER_FRAME.like, { blogId, logNo, liked: isLiked() }), 1500)
+  setTimeout(() => {
+    const face = btn.closest('.u_likeit_button, .u_likeit_list_btn') ?? btn
+    const liked = face.classList.contains('on') || (isPostView && isLiked())
+    ipcRenderer.send(NAVER_FRAME.like, { blogId, logNo: post, liked })
+  }, 1500)
 }
 
-// 댓글은 글 화면(PostView)뿐 아니라 블로그 첫 화면(PostList)과 모바일 화면에서도 달 수 있다 (2026-12-24)
-if (isBlogPage && blogId && !isMobileComments) {
+// 댓글·공감은 글 화면(PostView)뿐 아니라 블로그 첫 화면(PostList)과 모바일 화면에서도 남길 수 있다 (2026-12-24, 2026-12-31)
+if (isBlogPage && blogId && !isMobileComments && !isSympathyList) {
   document.addEventListener(
     'click',
     (e) => {
-      const submit = e.target instanceof Element ? e.target.closest(SEL.commentSubmit) : null
+      if (!(e.target instanceof Element)) return
+      const submit = e.target.closest(SEL.commentSubmit)
       if (submit) onSubmitClick(submit)
+      const likeBtn = e.target.closest(SEL.likeButton)
+      if (likeBtn) onLikeClick(likeBtn)
     },
     true
   )
@@ -419,14 +432,6 @@ if (isBlogPage && blogId && !isMobileComments) {
 }
 
 if (isPostView && blogId && logNo) {
-  document.addEventListener(
-    'click',
-    (e) => {
-      if (e.target instanceof Element && e.target.closest(SEL.likeButton)) onLikeClick()
-    },
-    true
-  )
-
   ipcRenderer.on(NAVER_FRAME.fill, (_e, req: FillRequest) => {
     if (req.logNo !== logNo) return
     void fill(req.text)
@@ -474,6 +479,54 @@ if (isMobileComments && blogId && logNo) {
     if (req.logNo !== logNo || answered.has(req.requestId)) return
     answered.add(req.requestId)
     void scanComments(req).catch(() => report(req.requestId, 'none'))
+  })
+}
+
+// ───────── 답방 확인: 내 글에 공감한 블로거 목록 (SympathyHistoryList.naver) ─────────
+async function scanSympathyList(req: ScanLikesRequest): Promise<void> {
+  await waitFor(
+    () => (document.querySelector(SEL.sympathyList) || document.readyState === 'complete' ? true : null),
+    10_000,
+    150
+  )
+  if (document.querySelector(SEL.sympathyList)) {
+    await waitFor(() => document.querySelector(SEL.sympathyItem), 2000, 100)
+  }
+  const likes: LikesReport['likes'] = []
+  const seen = new Set<string>()
+  for (const li of document.querySelectorAll<HTMLElement>(SEL.sympathyItem)) {
+    const nickLink = li.querySelector<HTMLAnchorElement>(SEL.sympathyNickLink)
+    const profLink = li.querySelector<HTMLAnchorElement>(SEL.sympathyProfileLink)
+    const href = nickLink?.href || profLink?.href || ''
+    const id = blogHomeId(href)
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const nick = norm(nickLink?.innerText ?? nickLink?.textContent ?? '').slice(0, 40)
+    likes.push({ blogId: id, nick })
+  }
+  const hasPage = document.querySelector(SEL.sympathyList) !== null || /공감/.test(document.title)
+  ipcRenderer.send(NAVER_FRAME.likes, {
+    requestId: req.requestId,
+    logNo: req.logNo,
+    state: hasPage ? 'likes' : 'none',
+    likes
+  } satisfies LikesReport)
+}
+
+if (isSympathyList) {
+  const pageLogNo = new URLSearchParams(location.search).get('logNo') ?? ''
+  const answered = new Set<string>()
+  ipcRenderer.on(NAVER_FRAME.scanLikes, (_e, req: ScanLikesRequest) => {
+    if ((pageLogNo && req.logNo !== pageLogNo) || answered.has(req.requestId)) return
+    answered.add(req.requestId)
+    void scanSympathyList(req).catch(() =>
+      ipcRenderer.send(NAVER_FRAME.likes, {
+        requestId: req.requestId,
+        logNo: req.logNo,
+        state: 'none',
+        likes: []
+      } satisfies LikesReport)
+    )
   })
 }
 
@@ -717,7 +770,7 @@ function watchCommenters(): void {
   check()
 }
 
-if (isBlogPage && !isBuddyAddForm && !isMobileComments) {
+if (isBlogPage && !isBuddyAddForm && !isMobileComments && !isSympathyList) {
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', watchCommenters)
   else watchCommenters()
 }

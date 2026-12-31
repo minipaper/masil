@@ -1,6 +1,12 @@
 import { app, ipcMain, type BrowserWindow, type WebContents, type WebFrameMain } from 'electron'
-import { mobileCommentsUrl } from '@shared/blog-id'
-import { NAVER_FRAME, type CommentsReport, type ScanCommentsRequest } from '@shared/naver-frame'
+import { mobileCommentsUrl, sympathyListUrl } from '@shared/blog-id'
+import {
+  NAVER_FRAME,
+  type CommentsReport,
+  type LikesReport,
+  type ScanCommentsRequest,
+  type ScanLikesRequest
+} from '@shared/naver-frame'
 import { MIN_CHECK_INTERVAL_MINUTES } from '@shared/policy'
 import type { RssItem } from '@shared/rss'
 import { isQuietTime } from '@shared/schedule'
@@ -40,6 +46,7 @@ interface VisitorScanEvents {
 export class VisitorScan {
   private status: VisitScanStatus
   private waiters = new Map<string, (r: CommentsReport) => void>()
+  private likeWaiters = new Map<string, (r: LikesReport) => void>()
   private cancelled = false
   private starting = false
   private rss: { blogId: string; at: number; items: RssItem[] } | null = null
@@ -69,6 +76,14 @@ export class VisitorScan {
         this.handleReport(r)
       } catch (err) {
         console.error('[visitor-scan] 댓글 보고 처리 실패:', err instanceof Error ? err.message : err)
+      }
+    })
+    ipcMain.on(NAVER_FRAME.likes, (e, r: LikesReport) => {
+      try {
+        if (!this.hiddenWc || e.sender !== this.hiddenWc) return
+        this.likeWaiters.get(r.requestId)?.(r)
+      } catch (err) {
+        console.error('[visitor-scan] 공감 보고 처리 실패:', err instanceof Error ? err.message : err)
       }
     })
   }
@@ -173,6 +188,7 @@ export class VisitorScan {
 
       this.set({ total: posts.length, message: null })
       let found = 0
+      let foundLikes = 0
       let read = 0
       let failed = 0
       let suspicious = 0
@@ -202,9 +218,9 @@ export class VisitorScan {
         if (!report || report.state !== 'comments' || missed) {
           diags.push({ post: posts.indexOf(p) + 1, state: report?.state ?? 'timeout', ...(report?.diag ?? {}) })
         }
+        const postTitle = report?.title || p.title
         if (report?.state === 'comments') {
           // 글을 여는 사이 PostSession도 같은 댓글을 저장할 수 있어서, 새로 저장한 수가 아니라 읽은 수를 센다
-          const postTitle = report.title || p.title
           repo.upsertVisitorComments(
             this.db,
             report.comments.map((c) => ({ ...c, postTitle }))
@@ -218,7 +234,22 @@ export class VisitorScan {
         } else {
           failed++
         }
-        this.set({ done: this.status.done + 1, found, failed })
+
+        // 같은 큐(3~6초 간격)로 이 글의 공감한 블로거 목록도 읽는다 (아무것도 누르지 않는다)
+        if (!this.cancelled) {
+          let likesReport: LikesReport | null = null
+          try {
+            likesReport = await enqueueNaverRequest(() => this.scanLikesOne(view, myBlogId, p.logNo))
+          } catch {
+            likesReport = null
+          }
+          if (likesReport?.state === 'likes' && likesReport.likes.length > 0) {
+            repo.upsertVisitorLikes(this.db, p.logNo, postTitle, likesReport.likes)
+            foundLikes += likesReport.likes.length
+            this.events.dataChanged()
+          }
+        }
+        this.set({ done: this.status.done + 1, found: found + foundLikes, failed })
       }
 
       if (scannedAny) repo.writeSetting(this.db, LAST_SCANNED_POSTS_KEY, lastScanned)
@@ -227,15 +258,17 @@ export class VisitorScan {
       const tail =
         (failed > 0 ? ` ${failed}편은 댓글을 읽지 못했어요.` : '') +
         (suspicious > 0 ? ` ${suspicious}편은 댓글이 있는데 댓글 단 분을 알아보지 못했어요.` : '')
-      const head = automatic
-        ? ''
-        : this.cancelled
-          ? '중간에 멈췄어요.'
+      const summary =
+        found > 0 && foundLikes > 0
+          ? `글 ${read}편에서 댓글 ${found}개, 공감 ${foundLikes}개를 읽었어요.`
           : found > 0
             ? `글 ${read}편에서 다른 분이 단 댓글 ${found}개를 읽었어요.`
-            : read > 0
-              ? `글 ${read}편을 확인했어요. 다른 분이 단 댓글은 없어요.`
-              : ''
+            : foundLikes > 0
+              ? `글 ${read}편에서 공감 ${foundLikes}개를 읽었어요.`
+              : read > 0
+                ? `글 ${read}편을 확인했어요. 다른 분이 남긴 댓글이나 공감은 없어요.`
+                : ''
+      const head = automatic ? '' : this.cancelled ? '중간에 멈췄어요.' : summary
       const diag = diags.length > 0 ? JSON.stringify({ app: app.getVersion(), at: lastAt, posts: diags }) : null
       this.set({
         running: false,
@@ -306,14 +339,42 @@ export class VisitorScan {
     })
   }
 
-  /** 답방할 집: 최근 내 글에 댓글을 달았는데 아직 답방하지 않은 사람 */
+  /** 내 글 하나의 공감한 블로거 목록 화면을 숨은 웹뷰로 열고 읽어 달라고 한다 (누르는 것 없음) */
+  private scanLikesOne(view: HiddenNaverView, myBlogId: string, logNo: string): Promise<LikesReport | null> {
+    view.load(sympathyListUrl(myBlogId, logNo))
+    const requestId = `like-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const req: ScanLikesRequest = { requestId, logNo }
+    return new Promise((resolve) => {
+      const done = (r: LikesReport | null): void => {
+        clearTimeout(timer)
+        clearInterval(tick)
+        this.likeWaiters.delete(requestId)
+        resolve(r)
+      }
+      const timer = setTimeout(() => done(null), 20_000)
+      const tick = setInterval(() => {
+        for (const f of view.webContents.mainFrame.framesInSubtree as WebFrameMain[]) {
+          try {
+            f.send(NAVER_FRAME.scanLikes, req)
+          } catch {
+            // 사라진 프레임
+          }
+        }
+      }, 400)
+      this.likeWaiters.set(requestId, done)
+    })
+  }
+
+  /** 답방할 집: 최근 내 글에 댓글을 달거나 공감한 사람 (답방 완료 포함) */
   returnVisits(): ReturnVisitItem[] {
     const since = new Date(Date.now() - RETURN_VISIT_DAYS * 86_400_000).toISOString()
-    const { visitors, myComments } = repo.returnVisitInputs(this.db, since)
+    const { visitors, myComments, visitorLikes, myLikes } = repo.returnVisitInputs(this.db, since)
     const myBlogId = getSettings(this.db).myBlogId
-    return pickReturnVisits(visitors, myComments, myBlogId).map((r) => {
-      const n = repo.findNeighborByBlogId(this.db, r.blogId)
-      return { ...r, neighborId: n?.id ?? null, name: n ? n.honorific || n.name : r.nick || r.blogId }
-    })
+    return pickReturnVisits(visitors, myComments, myBlogId, new Date(), RETURN_VISIT_DAYS, visitorLikes, myLikes).map(
+      (r) => {
+        const n = repo.findNeighborByBlogId(this.db, r.blogId)
+        return { ...r, neighborId: n?.id ?? null, name: n ? n.honorific || n.name : r.nick || r.blogId }
+      }
+    )
   }
 }

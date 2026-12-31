@@ -74,7 +74,16 @@ export const SEL = {
   buddyConfirm: 'a.btn_ok',
   alertLayer: '#_alertLayer',
   alertText: '#_alertLayer p',
-  buddyUiView: 'ui-view'
+  buddyUiView: 'ui-view',
+
+  /**
+   * 내 글에 공감한 블로거 목록 (blog.naver.com/SympathyHistoryList.naver, 확인: 2026-12-31).
+   * 읽기만 하고 아무것도 누르지 않는다.
+   */
+  sympathyList: 'ul.list_sympathy',
+  sympathyItem: 'ul.list_sympathy li.item',
+  sympathyNickLink: '.area_text .ell2 a[href]',
+  sympathyProfileLink: '.area_profile a[href]'
 } as const
 
 export function first(selectors: readonly string[], root: ParentNode = document): HTMLElement | null {

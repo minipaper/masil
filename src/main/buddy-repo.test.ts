@@ -19,8 +19,8 @@ afterEach(() => {
 })
 
 describe('buddy_candidates 마이그레이션', () => {
-  it('v6까지 마이그레이션하고 후보함과 내 네이버 이웃 제외 테이블을 만든다', () => {
-    expect(db.pragma('user_version', { simple: true })).toBe(6)
+  it('v7까지 마이그레이션하고 후보함·내 네이버 이웃·공감 테이블을 만든다', () => {
+    expect(db.pragma('user_version', { simple: true })).toBe(7)
     const cols = (db.pragma('table_info(buddy_candidates)') as { name: string }[]).map((c) => c.name)
     expect(cols).toEqual([
       'blog_id',
@@ -36,6 +36,10 @@ describe('buddy_candidates 마이그레이션', () => {
     ])
     const nbCols = (db.pragma('table_info(naver_buddies)') as { name: string }[]).map((c) => c.name)
     expect(nbCols).toEqual(['blog_id', 'relation', 'synced_at'])
+    const vlCols = (db.pragma('table_info(visitor_likes)') as { name: string }[]).map((c) => c.name)
+    expect(vlCols).toEqual(['log_no', 'blog_id', 'post_title', 'nick', 'found_at'])
+    const mlCols = (db.pragma('table_info(my_likes)') as { name: string }[]).map((c) => c.name)
+    expect(mlCols).toEqual(['id', 'blog_id', 'log_no', 'liked_at'])
   })
 })
 
@@ -193,5 +197,31 @@ describe('naver_buddies (내 네이버 이웃 제외 명단)', () => {
     expect(repo.isNaverBuddy(db, 'old_buddy')).toBe(false)
     expect(repo.isNaverBuddy(db, 'new_buddy')).toBe(true)
     expect(repo.naverBuddySyncStats(db).count).toBe(1)
+  })
+})
+
+describe('visitor_likes & my_likes (공감 답방)', () => {
+  it('내 글 공감 기록을 저장하고 중복 저장 시 최초 발견 시각을 유지한다', () => {
+    const added1 = repo.upsertVisitorLikes(db, '200', '내 새 글', [
+      { blogId: 'liker1', nick: '하트1' },
+      { blogId: 'liker2', nick: '하트2' }
+    ])
+    expect(added1).toBe(2)
+    const before = repo.returnVisitInputs(db, '2000-01-01T00:00:00.000Z').visitorLikes
+    const firstAt = before.find((x) => x.blogId === 'liker1')?.at
+
+    const added2 = repo.upsertVisitorLikes(db, '200', '내 새 글', [{ blogId: 'liker1', nick: '하트1수정' }])
+    expect(added2).toBe(0)
+    const after = repo.returnVisitInputs(db, '2000-01-01T00:00:00.000Z').visitorLikes
+    const updated = after.find((x) => x.blogId === 'liker1')
+    expect(updated?.at).toBe(firstAt)
+    expect(updated?.nick).toBe('하트1수정')
+  })
+
+  it('내가 누른 공감을 기록하고 취소하면 오늘 기록을 지운다', () => {
+    repo.recordMyLike(db, 'liker1', '999', true)
+    expect(repo.returnVisitInputs(db, '2000-01-01T00:00:00.000Z').myLikes).toHaveLength(1)
+    repo.recordMyLike(db, 'liker1', '999', false)
+    expect(repo.returnVisitInputs(db, '2000-01-01T00:00:00.000Z').myLikes).toHaveLength(0)
   })
 })

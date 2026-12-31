@@ -21,6 +21,10 @@ export const NAVER_FRAME = {
   scanComments: 'naverframe:scan-comments',
   /** frame → main: 읽은 댓글 (CommentsReport). 요청 응답이거나, 내 글을 지켜보다 댓글 목록이 바뀌었을 때 */
   comments: 'naverframe:comments',
+  /** main → 공감 목록 화면(SympathyHistoryList.naver): 공감한 블로거를 읽어 달라 (ScanLikesRequest). 아무것도 누르지 않는다 */
+  scanLikes: 'naverframe:scan-likes',
+  /** frame → main: 읽은 공감 목록 (LikesReport) */
+  likes: 'naverframe:likes',
   /** main → frame: 내 글이니 댓글 목록이 열리면 알려 달라 ({logNo}) */
   watchComments: 'naverframe:watch-comments',
   /** main → frame: 답글 입력칸 채우기 (ReplyFillRequest). 결과는 fillResult로 */
@@ -54,6 +58,18 @@ export const NAVER_FRAME = {
 export interface ScanCommentsRequest {
   requestId: string
   logNo: string
+}
+
+export interface ScanLikesRequest {
+  requestId: string
+  logNo: string
+}
+
+export interface LikesReport {
+  requestId: string
+  logNo: string
+  state: 'likes' | 'none'
+  likes: { blogId: string; nick: string }[]
 }
 
 export interface CommentsReport {

@@ -40,6 +40,8 @@ const visit = (over: Partial<ReturnVisitItem>): ReturnVisitItem => ({
   groupLogNo: '1',
   groupTitle: '내 글',
   count: 1,
+  likeCount: 0,
+  kind: 'comment',
   visitedAt: null,
   neighborId: 1,
   name: '비',

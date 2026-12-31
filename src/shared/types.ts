@@ -296,11 +296,16 @@ export interface ReturnVisitItem {
   lastAt: string
   logNo: string
   postTitle: string
-  /** 묶음의 기준이 된 내 글 (이 사람이 댓글 단 내 글 중 가장 최근 글) */
+  /** 묶음의 기준이 된 내 글 (이 사람이 반응한 내 글 중 가장 최근 글) */
   groupLogNo: string
   groupTitle: string
+  /** 댓글 수 (공감만 누른 경우 0) */
   count: number
-  /** 답방 완료한 시각 (그 사람의 최근 댓글 뒤로 내가 그 블로그에 댓글을 남김). 아직이면 null */
+  /** 공감한 내 글 수 */
+  likeCount: number
+  /** 댓글 / 공감만 / 둘 다 */
+  kind: 'comment' | 'like' | 'both'
+  /** 답방 완료한 시각 (댓글은 댓글로, 공감만은 공감 또는 댓글로 완료). 아직이면 null */
   visitedAt: string | null
   /** 이웃 명단에 있으면 그 이웃 */
   neighborId: number | null

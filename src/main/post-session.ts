@@ -162,7 +162,13 @@ export class PostSession {
         this.content = { ...this.content, liked: l.liked }
         this.events.currentPost(this.currentPost())
       }
-      if (repo.setPostLiked(db, l.blogId, l.logNo, l.liked)) this.events.dataChanged()
+      let changed = false
+      if (l.logNo && repo.setPostLiked(db, l.blogId, l.logNo, l.liked)) changed = true
+      if (l.blogId && !this.isMine(l.blogId)) {
+        repo.recordMyLike(db, l.blogId, l.logNo ?? '', l.liked)
+        changed = true
+      }
+      if (changed) this.events.dataChanged()
     })
   }
 

@@ -83,6 +83,11 @@ export function mobileCommentsUrl(blogId: string, logNo: string): string {
   return `https://m.blog.naver.com/PostView.naver?blogId=${encodeURIComponent(blogId)}&logNo=${logNo}&modal=comment`
 }
 
+/** 내 글에 공감한 블로거 목록 화면. 목록이 펼쳐진 채로 뜬다 (답방 확인이 읽는다) */
+export function sympathyListUrl(blogId: string, logNo: string): string {
+  return `https://blog.naver.com/SympathyHistoryList.naver?blogId=${encodeURIComponent(blogId)}&logNo=${encodeURIComponent(logNo)}&categoryId=POST`
+}
+
 /**
  * 서로이웃 신청서 (모바일 AngularJS 화면). 사용자가 "신청 열기"/"서이추 시작"을 눌렀을 때만 연다.
  * 최종 확인 버튼(a.btn_ok)은 앱이 누르지 않는다 (CLAUDE.md 원칙 1).

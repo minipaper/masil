@@ -1,4 +1,4 @@
-import type { VisitorComment } from '@shared/visitors'
+import type { VisitorComment, VisitorLike } from '@shared/visitors'
 import type { RssItem } from '@shared/rss'
 import type { StyleGuide } from '@shared/style'
 import { NAME_SQL, baseName } from '@shared/neighbor-name'
@@ -896,10 +896,60 @@ export function visitorCommentsForPost(db: DB, logNo: string): VisitorComment[] 
     .all(logNo) as VisitorComment[]
 }
 
-/** 답방 판단에 쓰는 재료: 최근 댓글 단 사람들과, 내가 남긴 댓글 시각 */
+/** 내 글에 공감(하트)을 누른 블로거를 저장한다. 이미 알고 있던 공감의 found_at은 유지한다 */
+export function upsertVisitorLikes(
+  db: DB,
+  logNo: string,
+  postTitle: string,
+  likes: { blogId: string; nick: string }[]
+): number {
+  const ins = db.prepare(
+    `INSERT INTO visitor_likes (log_no, blog_id, post_title, nick, found_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(log_no, blog_id) DO UPDATE SET
+       nick = CASE WHEN excluded.nick != '' THEN excluded.nick ELSE visitor_likes.nick END,
+       post_title = CASE WHEN excluded.post_title != '' THEN excluded.post_title ELSE visitor_likes.post_title END`
+  )
+  const exists = db.prepare(`SELECT 1 FROM visitor_likes WHERE log_no = ? AND blog_id = ?`)
+  const baseMs = Date.now()
+  let added = 0
+  db.transaction(() => {
+    likes.forEach((l, i) => {
+      const id = l.blogId.trim().toLowerCase()
+      if (!id) return
+      if (!exists.get(logNo, id)) added++
+      // 네이버 목록은 최근 공감한 사람이 위쪽이므로 순서를 미세하게 보존한다
+      const foundAt = new Date(baseMs - i * 1000).toISOString()
+      ins.run(logNo, id, postTitle, l.nick.trim().slice(0, 40), foundAt)
+    })
+  })()
+  return added
+}
+
+/** 내가 다른 블로그 글에 직접 공감 버튼을 눌렀을 때 기록한다 (공감 답방 완료 판단용) */
+export function recordMyLike(db: DB, blogId: string, logNo: string, liked: boolean): void {
+  const id = blogId.trim().toLowerCase()
+  if (!id) return
+  if (liked) {
+    db.prepare(`INSERT INTO my_likes (blog_id, log_no, liked_at) VALUES (?, ?, ?)`).run(id, logNo, now())
+    return
+  }
+  // 공감을 바로 취소한 경우 오늘 같은 글에 남긴 기록만 지운다
+  const todayStart = new Date()
+  todayStart.setHours(0, 0, 0, 0)
+  db.prepare(`DELETE FROM my_likes WHERE blog_id = ? AND log_no = ? AND liked_at >= ?`).run(
+    id,
+    logNo,
+    todayStart.toISOString()
+  )
+}
+
+/** 답방 판단에 쓰는 재료: 최근 댓글·공감을 남긴 사람들과, 내가 남긴 댓글·공감 시각 */
 export function returnVisitInputs(db: DB, sinceIso: string): {
   visitors: (VisitorComment & { postTitle: string })[]
   myComments: { blogId: string; at: string }[]
+  visitorLikes: VisitorLike[]
+  myLikes: { blogId: string; at: string }[]
 } {
   const visitors = db
     .prepare(
@@ -911,5 +961,14 @@ export function returnVisitInputs(db: DB, sinceIso: string): {
   const myComments = db
     .prepare(`SELECT blog_id AS blogId, at FROM ${MY_COMMENTS} WHERE at >= ?`)
     .all(sinceIso) as { blogId: string; at: string }[]
-  return { visitors, myComments }
+  const visitorLikes = db
+    .prepare(
+      `SELECT log_no AS logNo, blog_id AS blogId, post_title AS postTitle, nick, found_at AS at
+       FROM visitor_likes WHERE found_at >= ?`
+    )
+    .all(sinceIso) as VisitorLike[]
+  const myLikes = db
+    .prepare(`SELECT blog_id AS blogId, liked_at AS at FROM my_likes WHERE liked_at >= ?`)
+    .all(sinceIso) as { blogId: string; at: string }[]
+  return { visitors, myComments, visitorLikes, myLikes }
 }

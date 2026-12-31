@@ -52,6 +52,15 @@
     else await api.naver.open(target.blogId)
   }
 
+  function groupHeading(postTitle: string, visits: readonly ReturnVisitItem[]): string {
+    const title = postTitle || '내 글'
+    const c = visits.filter((v) => v.kind !== 'like').length
+    const l = visits.filter((v) => v.kind === 'like').length
+    if (c > 0 && l > 0) return `내 글 「${title}」 · 댓글 ${c} · 공감만 ${l}`
+    if (l > 0) return `내 글 「${title}」에 공감한 분 ${l}`
+    return `내 글 「${title}」에 댓글 단 분 ${c}`
+  }
+
   async function add(blogId: string): Promise<void> {
     adding = blogId
     note = null
@@ -71,10 +80,18 @@
     <button type="button" class="row-btn visit-row" onclick={() => openVisit(v)}>
       <span class="nm">
         {v.name}
-        {#if v.count > 1}<span class="cnt">댓글 {v.count}번</span>{/if}
+        {#if v.kind === 'like'}
+          <span class="like-badge">♥ 공감</span>
+          {#if v.likeCount > 1}<span class="cnt">{v.likeCount}편</span>{/if}
+        {:else}
+          {#if v.kind === 'both'}<span class="like-mini" title="공감도 눌렀어요">♥</span>{/if}
+          {#if v.count > 1}<span class="cnt">댓글 {v.count}번</span>{/if}
+        {/if}
         {#if showDone && v.visitedAt}<span class="done-badge">답방 완료</span>{/if}
       </span>
-      <span class="sub" title={formatPostTime(v.lastAt)}>{visitTargetTitle(target)} · {formatAgo(v.lastAt)} 댓글</span>
+      <span class="sub" title={formatPostTime(v.lastAt)}>
+        {visitTargetTitle(target)} · {formatAgo(v.lastAt)} {v.kind === 'like' ? '공감' : '댓글'}
+      </span>
       <span class="sub id">{v.blogId}{#if !v.neighborId}, 이웃 명단에 없음{/if}</span>
     </button>
     {#if !v.neighborId}
@@ -115,7 +132,7 @@
   {#if showVisitList}
     {#if view.visitList.length === 0}
       <p class="none">
-        {appState.visitStatus?.lastAt ? '최근 30일 안에 내 글에 다른 분이 단 댓글이 없어요.' : '아직 찾아본 적이 없어요.'}
+        {appState.visitStatus?.lastAt ? '최근 30일 안에 내 글에 댓글이나 공감을 남긴 분이 없어요.' : '아직 찾아본 적이 없어요.'}
       </p>
     {:else}
       <ul class="visits flat">
@@ -129,7 +146,7 @@
       <section class="visit-section" aria-label="답방">
         {#each view.visitGroups as g (g.logNo)}
           <div class="group">
-            <p class="group-head">내 글 「{g.postTitle || '내 글'}」에 댓글 단 분 {g.visits.length}</p>
+            <p class="group-head">{groupHeading(g.postTitle, g.visits)}</p>
             <ul class="visits">
               {#each g.visits as v (v.blogId)}
                 {@render visitRow(v, false)}
@@ -214,7 +231,7 @@
                         <button type="button" class="row-btn" onclick={() => openVisit(v)}>
                           <span class="nm">{v.name}<span class="done-badge">답방 완료</span></span>
                           <span class="pt">{visitTargetTitle(e.target)}</span>
-                          <span class="tm">{formatAgo(v.lastAt)} 댓글</span>
+                          <span class="tm">{formatAgo(v.lastAt)} {v.kind === 'like' ? '공감' : '댓글'}</span>
                         </button>
                       </td>
                       <td class="mark" colspan="3"></td>
@@ -355,6 +372,22 @@
     margin-left: 6px;
     font-weight: 400;
     font-size: 11.5px;
+    color: var(--margin);
+  }
+  .like-badge {
+    margin-left: 6px;
+    padding: 0 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--margin);
+    border: 1px solid var(--margin);
+    border-radius: 3px;
+    line-height: 16px;
+    display: inline-block;
+  }
+  .like-mini {
+    margin-left: 5px;
+    font-size: 11px;
     color: var(--margin);
   }
   .done-badge {

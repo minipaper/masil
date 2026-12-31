@@ -147,6 +147,27 @@ const MIGRATIONS: string[] = [
     relation  TEXT NOT NULL DEFAULT '',
     synced_at TEXT NOT NULL
   );
+  `,
+  // 7: 내 글에 공감(하트)만 누른 분과 내가 다른 블로그에 누른 공감 기록 (2026-12-31)
+  `
+  CREATE TABLE visitor_likes (
+    log_no     TEXT NOT NULL,
+    blog_id    TEXT NOT NULL,
+    post_title TEXT NOT NULL DEFAULT '',
+    nick       TEXT NOT NULL DEFAULT '',
+    found_at   TEXT NOT NULL,
+    PRIMARY KEY (log_no, blog_id)
+  );
+  CREATE INDEX visitor_likes_blog ON visitor_likes(blog_id, found_at);
+  CREATE INDEX visitor_likes_found ON visitor_likes(found_at);
+
+  CREATE TABLE my_likes (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    blog_id  TEXT NOT NULL,
+    log_no   TEXT NOT NULL DEFAULT '',
+    liked_at TEXT NOT NULL
+  );
+  CREATE INDEX my_likes_blog ON my_likes(blog_id, liked_at);
   `
 ]
 
