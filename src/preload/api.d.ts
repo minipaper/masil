@@ -62,6 +62,8 @@ export interface MasilApi {
     nav(action: NaverNav): void
     /** 블로그 ID나 네이버 주소를 웹뷰에 연다 (네이버 주소만) */
     open(input: string): Promise<{ ok: boolean; message: string }>
+    /** 블로그의 가장 최신 글을 RSS로 찾아 바로 연다 (못 찾으면 블로그 홈) */
+    openLatest(blogId: string): Promise<{ ok: boolean; message: string }>
     state(): Promise<NaverViewState | null>
     onState(cb: (s: NaverViewState) => void): Unsubscribe
   }

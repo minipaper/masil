@@ -312,7 +312,7 @@ if (!app.requestSingleInstanceLock()) {
 
     tray = createTray({
       show: showWindow,
-      checkNow: () => void checker?.checkAll(),
+      checkNow: () => void checker?.checkAll({ force: true }),
       quit: () => {
         quitting = true
         app.quit()

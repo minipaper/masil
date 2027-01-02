@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addressToUrl, blogHomeUrl, buddyListManageUrl, mobileBuddyAddUrl, postUrl, switchWebviewUrlMode } from './blog-id'
+import { shouldSkipNeighborCheck } from './schedule'
 import {
   BUDDY_INVITE_MAX,
   DEFAULT_BUDDY_ADD,
@@ -182,5 +183,48 @@ describe('모바일/PC 웹뷰 주소 변환', () => {
       'https://blog.naver.com/sunny/224000000001'
     )
     expect(switchWebviewUrlMode('https://m.blog.naver.com/BuddyAddForm.naver?blogId=sunny', 'pc')).toBeNull()
+  })
+})
+
+describe('shouldSkipNeighborCheck (하루 한 번 확인)', () => {
+  const now = new Date('2027-01-02T15:00:00+09:00')
+  const base = { failCount: 0, lastAttemptAt: null, lastCheckedAt: null, lastCommentAt: null }
+
+  it('checkOncePerDay가 켜져 있고 오늘 이미 확인한 이웃은 건너뛴다', () => {
+    expect(
+      shouldSkipNeighborCheck(
+        { ...base, lastCheckedAt: '2027-01-02T09:00:00+09:00' },
+        now,
+        { intervalMinutes: 30, checkOncePerDay: true }
+      )
+    ).toBe(true)
+    // 어제 확인한 이웃은 오늘 다시 확인한다
+    expect(
+      shouldSkipNeighborCheck(
+        { ...base, lastCheckedAt: '2027-01-01T23:00:00+09:00' },
+        now,
+        { intervalMinutes: 30, checkOncePerDay: true }
+      )
+    ).toBe(false)
+  })
+
+  it('오늘 이미 댓글을 남긴 이웃은 옵션과 관계없이 건너뛴다', () => {
+    expect(
+      shouldSkipNeighborCheck(
+        { ...base, lastCommentAt: '2027-01-02T10:00:00+09:00' },
+        now,
+        { intervalMinutes: 30, checkOncePerDay: false }
+      )
+    ).toBe(true)
+  })
+
+  it('수동 지금 확인(force=true)이면 오늘 확인한 이웃도 다시 확인한다', () => {
+    expect(
+      shouldSkipNeighborCheck(
+        { ...base, lastCheckedAt: '2027-01-02T09:00:00+09:00', lastCommentAt: '2027-01-02T10:00:00+09:00' },
+        now,
+        { intervalMinutes: 30, checkOncePerDay: true, force: true }
+      )
+    ).toBe(false)
   })
 })

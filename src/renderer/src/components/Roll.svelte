@@ -47,10 +47,14 @@
     return view.targets.get(v.blogId) ?? { kind: 'blog', blogId: v.blogId }
   }
 
+  function targetLabel(target: VisitTarget): string {
+    return target.kind === 'post' ? visitTargetTitle(target) : '가장 최신 글 열기'
+  }
+
   async function openVisit(v: ReturnVisitItem): Promise<void> {
     const target = targetOf(v)
     if (target.kind === 'post') await appState.openPost(target.post.id)
-    else await api.naver.open(target.blogId)
+    else await api.naver.openLatest(target.blogId)
   }
 
   const FILTER_TIP: Record<string, string> = {
@@ -122,7 +126,7 @@
         {/if}
       </span>
       <span class="sub" title="{v.kind === 'like' ? '공감 발견 시각' : '댓글 시각'}: {formatPostTime(v.lastAt)}">
-        {visitTargetTitle(target)} · {formatAgo(v.lastAt)} {v.kind === 'like' ? '공감' : '댓글'}
+        {targetLabel(target)} · {formatAgo(v.lastAt)} {v.kind === 'like' ? '공감' : '댓글'}
       </span>
       <span class="sub id">{v.blogId}{#if !v.neighborId}, 이웃 명단에 없음{/if}</span>
     </button>
@@ -320,7 +324,7 @@
                             </span>
                             <span class="done-badge" title="답방을 마친 분이에요.">답방 완료</span>
                           </span>
-                          <span class="pt">{visitTargetTitle(e.target)}</span>
+                          <span class="pt">{targetLabel(e.target)}</span>
                           <span class="tm">{formatAgo(v.lastAt)} {v.kind === 'like' ? '공감' : '댓글'}</span>
                         </button>
                       </td>

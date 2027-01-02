@@ -42,7 +42,7 @@
   <button
     class="tb"
     type="button"
-    title="이웃 명단에 등록된 블로그들의 새 글을 지금 바로 확인해요."
+    title="오늘 이미 확인한 이웃까지 포함해 이웃 명단의 새 글을 지금 다시 확인해요."
     disabled={appState.check.running}
     onclick={() => window.masil.check.now()}
   >

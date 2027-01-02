@@ -52,9 +52,12 @@ describe('buddyAdd 설정', () => {
     expect(getSettings(db).buddyAdd).toEqual(s.buddyAdd)
   })
 
-  it('webviewMode 기본값은 mobile이고 pc로 바꿀 수 있다', () => {
+  it('webviewMode 기본값은 mobile, checkOncePerDay 기본값은 true다', () => {
     expect(getSettings(db).webviewMode).toBe('mobile')
-    expect(updateSettings(db, { webviewMode: 'pc' }).webviewMode).toBe('pc')
-    expect(getSettings(db).webviewMode).toBe('pc')
+    expect(getSettings(db).checkOncePerDay).toBe(true)
+    expect(updateSettings(db, { webviewMode: 'pc', checkOncePerDay: false })).toMatchObject({
+      webviewMode: 'pc',
+      checkOncePerDay: false
+    })
   })
 })

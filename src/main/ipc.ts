@@ -1,6 +1,6 @@
 import type { VisitorScan } from './visitor-scan'
 import { ipcMain } from 'electron'
-import { addressToUrl, parseBlogId } from '@shared/blog-id'
+import { addressToUrl, blogHomeUrl, parseBlogId, postUrl } from '@shared/blog-id'
 import { IPC, type NaverNav } from '@shared/ipc'
 import type { BrowserWindow } from 'electron'
 import type { AddNeighborResult, BuddyCandidatePageQuery, BuddyCandidateStatus, NeighborPatch, Rect, Settings } from '@shared/types'
@@ -11,6 +11,7 @@ import { buddyPageUrl, type NeighborImport } from './neighbor-import'
 import type { StyleService } from './style'
 import type { DB } from './db'
 import { describeAiError, listModels, testConnection } from './ai'
+import { fetchLatestPostLogNo } from './naver-request'
 import type { NaverView } from './naver-view'
 import type { PostSession } from './post-session'
 import { isBuddyCandidateStatus, type BuddyAddController } from './buddy-add'
@@ -90,7 +91,7 @@ export function registerIpc(ctx: Ctx): void {
     (_e, excludeId?: number) => repo.listPendingOldestFirst(db).find((p) => p.id !== excludeId) ?? null
   )
 
-  ipcMain.handle(IPC.checkNow, () => void ctx.checker.checkAll())
+  ipcMain.handle(IPC.checkNow, () => void ctx.checker.checkAll({ force: true }))
   ipcMain.handle(IPC.checkStatus, () => ctx.checker.getStatus())
 
   ipcMain.handle(IPC.settingsGet, () => getSettings(db))
@@ -107,6 +108,14 @@ export function registerIpc(ctx: Ctx): void {
     const url = addressToUrl(String(input ?? ''), getSettings(db).webviewMode)
     if (!url) return { ok: false, message: '네이버 블로그만 열 수 있어요.' }
     ctx.naver()?.load(url)
+    return { ok: true, message: '' }
+  })
+  ipcMain.handle(IPC.naverOpenLatest, async (_e, blogIdInput: string) => {
+    const blogId = parseBlogId(String(blogIdInput ?? ''))
+    if (!blogId) return { ok: false, message: '블로그 ID를 알아보지 못했어요.' }
+    const mode = getSettings(db).webviewMode
+    const logNo = await fetchLatestPostLogNo(blogId)
+    ctx.naver()?.load(logNo ? postUrl(blogId, logNo, mode) : blogHomeUrl(blogId, mode))
     return { ok: true, message: '' }
   })
   ipcMain.handle(IPC.naverState, () => ctx.naver()?.state() ?? null)

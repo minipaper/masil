@@ -116,6 +116,14 @@
       spellcheck="false"
     />
     {#if note}<span class="note" role="status" title={note}>{note}</span>{/if}
+    {#if naver?.visible && naver.loading}
+      <span
+        class="loading-pill"
+        role="status"
+        title="화면을 불러오는 중이에요. 모바일 블로그는 사진과 스크립트가 열린 뒤 아래쪽에 공감·댓글 버튼이 나타나요."
+        >불러오는 중…</span
+      >
+    {/if}
     {#if round && !appState.roundFinished}
       <span class="round" title="이번 마실에서 들른 글 / 시작할 때 남은 글">
         마실 중 <b>{stats?.visited ?? 0}</b>/{round.total}
@@ -252,6 +260,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--margin);
+  }
+  .loading-pill {
+    flex: none;
+    white-space: nowrap;
+    font-size: 11.5px;
+    color: var(--pen-blue);
+    background: var(--paper);
+    border: 1px solid #d6d3c6;
+    border-radius: 999px;
+    padding: 1px 8px;
+    cursor: help;
   }
   .act {
     flex: none;

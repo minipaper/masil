@@ -18,6 +18,8 @@ export const IPC = {
   naverSetHidden: 'naver:set-hidden',
   naverNav: 'naver:nav',
   naverOpen: 'naver:open',
+  /** 답방 대상 블로그의 가장 최신 글을 RSS로 찾아 바로 연다 (못 찾으면 블로그 홈) */
+  naverOpenLatest: 'naver:open-latest',
   naverState: 'naver:state',
   currentPost: 'post:current',
   draftsState: 'drafts:state',

@@ -96,7 +96,9 @@ export interface NeighborFetchInfo {
   id: number
   blogId: string
   name: string
+  lastCheckedAt: string | null
   lastAttemptAt: string | null
+  lastCommentAt: string | null
   failCount: number
   etag: string | null
   lastModified: string | null
@@ -105,15 +107,22 @@ export interface NeighborFetchInfo {
 export function listNeighborsForCheck(db: DB): NeighborFetchInfo[] {
   const rows = db
     .prepare(
-      `SELECT id, blog_id, ${NAME_SQL('n')} AS nickname, honorific, last_attempt_at, fail_count, etag, last_modified
-       FROM neighbors n ORDER BY COALESCE(last_checked_at, '') ASC`
+      `SELECT n.id, n.blog_id, ${NAME_SQL('n')} AS nickname, n.honorific,
+              n.last_checked_at, n.last_attempt_at, n.fail_count, n.etag, n.last_modified,
+              (SELECT MAX(at) FROM ${MY_COMMENTS} WHERE blog_id = n.blog_id) AS last_comment_at
+       FROM neighbors n ORDER BY COALESCE(n.last_checked_at, '') ASC`
     )
-    .all() as (Pick<NeighborRow, 'id' | 'blog_id' | 'nickname' | 'honorific' | 'last_attempt_at' | 'fail_count' | 'etag' | 'last_modified'>)[]
+    .all() as (Pick<
+      NeighborRow,
+      'id' | 'blog_id' | 'nickname' | 'honorific' | 'last_checked_at' | 'last_attempt_at' | 'fail_count' | 'etag' | 'last_modified' | 'last_comment_at'
+    >)[]
   return rows.map((r) => ({
     id: r.id,
     blogId: r.blog_id,
     name: r.honorific || r.nickname,
+    lastCheckedAt: r.last_checked_at,
     lastAttemptAt: r.last_attempt_at,
+    lastCommentAt: r.last_comment_at,
     failCount: r.fail_count,
     etag: r.etag,
     lastModified: r.last_modified

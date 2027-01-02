@@ -1,3 +1,4 @@
+import { isSameDay } from './format'
 import type { QuietHours } from './types'
 
 function toMinutes(hhmm: string): number | null {
@@ -31,6 +32,30 @@ export function shouldBackOff(failCount: number, lastAttemptAt: string | null, n
   if (Number.isNaN(last)) return false
   const wait = Math.min(intervalMinutes * 60 * 1000 * 2 ** Math.min(failCount, 10), DAY_MS)
   return now.getTime() - last < wait
+}
+
+/**
+ * 자동·시작 새 글 확인에서 이 이웃을 건너뛸지 판단한다 (2027-01-02).
+ * - 수동 강제 확인(force=true)이면 건너뛰지 않는다.
+ * - 연속 실패 백오프 중이면 건너뛴다.
+ * - 오늘 이미 댓글을 남긴 이웃은 오늘 출석부에 다시 나오지 않으므로 건너뛴다.
+ * - checkOncePerDay가 켜져 있고 오늘 이미 RSS 확인에 성공했으면 건너뛴다.
+ */
+export function shouldSkipNeighborCheck(
+  n: {
+    failCount: number
+    lastAttemptAt: string | null
+    lastCheckedAt: string | null
+    lastCommentAt: string | null
+  },
+  now: Date,
+  opts: { intervalMinutes: number; checkOncePerDay: boolean; force?: boolean }
+): boolean {
+  if (opts.force) return false
+  if (shouldBackOff(n.failCount, n.lastAttemptAt, now, opts.intervalMinutes)) return true
+  if (n.lastCommentAt && isSameDay(n.lastCommentAt, now)) return true
+  if (opts.checkOncePerDay && n.lastCheckedAt && isSameDay(n.lastCheckedAt, now)) return true
+  return false
 }
 
 /** 새 글 알림 문구. 확인 한 번에 알림 하나로 묶는다. */

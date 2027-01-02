@@ -119,6 +119,8 @@ export type WebviewMode = 'mobile' | 'pc'
 
 export interface Settings {
   checkIntervalMinutes: number
+  /** 오늘 이미 새 글을 확인한 이웃은 당일 자동 확인에서 건너뛴다 (기본: true) */
+  checkOncePerDay: boolean
   quietHours: QuietHours
   launchAtLogin: boolean
   myBlogId: string | null

@@ -38,6 +38,7 @@ const api: MasilApi = {
     setHidden: (hidden) => ipcRenderer.send(IPC.naverSetHidden, hidden),
     nav: (action) => ipcRenderer.send(IPC.naverNav, action),
     open: (input) => ipcRenderer.invoke(IPC.naverOpen, input),
+    openLatest: (blogId) => ipcRenderer.invoke(IPC.naverOpenLatest, blogId),
     state: () => ipcRenderer.invoke(IPC.naverState),
     onState: (cb) => on(IPC.evNaverState, cb)
   },

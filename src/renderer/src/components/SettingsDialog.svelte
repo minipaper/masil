@@ -24,6 +24,7 @@
     autoGenerate: initial.ai.autoGenerate,
     sendImages: initial.ai.sendImages,
     checkIntervalMinutes: initial.checkIntervalMinutes,
+    checkOncePerDay: initial.checkOncePerDay,
     quietEnabled: initial.quietHours.enabled,
     quietStart: initial.quietHours.start,
     quietEnd: initial.quietHours.end,
@@ -125,6 +126,7 @@
     }
     await appState.saveSettings({
       checkIntervalMinutes: Math.max(MIN_CHECK_INTERVAL_MINUTES, Math.round(form.checkIntervalMinutes || 0)),
+      checkOncePerDay: form.checkOncePerDay,
       quietHours: { enabled: form.quietEnabled, start: form.quietStart, end: form.quietEnd },
       launchAtLogin: form.launchAtLogin,
       myBlogId: form.myBlogId.trim() || null,
@@ -327,6 +329,13 @@
         </label>
         <p class="hint" class:warn={intervalTooShort}>
           네이버 서버에 부담을 주지 않도록 {MIN_CHECK_INTERVAL_MINUTES}분보다 짧게는 정할 수 없어요.
+        </p>
+        <label class="check" title="앱을 다시 켜거나 주기가 돌아도 오늘 이미 확인한 이웃과 오늘 댓글을 남긴 이웃은 건너뛰어요.">
+          <input type="checkbox" bind:checked={form.checkOncePerDay} />
+          <span>오늘 이미 확인한 이웃은 당일 다시 확인하지 않기</span>
+        </label>
+        <p class="hint">
+          이웃이 많을 때 앱을 켤 때마다 오래 걸리는 걸 막아 줘요. 상단의 "지금 확인"을 누르면 당일 확인한 이웃도 다시 확인해요.
         </p>
         <label class="check">
           <input type="checkbox" bind:checked={form.quietEnabled} />

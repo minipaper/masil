@@ -1,4 +1,4 @@
-import { shouldBackOff } from '@shared/schedule'
+import { shouldSkipNeighborCheck } from '@shared/schedule'
 import type { CheckStatus, Post } from '@shared/types'
 import type { DB } from './db'
 import { fetchRss } from './naver-request'
@@ -45,13 +45,32 @@ export class RssChecker {
     this.scheduleNext()
   }
 
-  async checkAll(): Promise<void> {
+  async checkAll(opts: { force?: boolean } = {}): Promise<void> {
     if (this.status.running) return
     this.stop()
     const settings = getSettings(this.db)
     const targets = repo.listNeighborsForCheck(this.db)
     const now = new Date()
-    const due = targets.filter((n) => !shouldBackOff(n.failCount, n.lastAttemptAt, now, settings.checkIntervalMinutes))
+    const due = targets.filter(
+      (n) =>
+        !shouldSkipNeighborCheck(n, now, {
+          intervalMinutes: settings.checkIntervalMinutes,
+          checkOncePerDay: settings.checkOncePerDay,
+          force: opts.force
+        })
+    )
+
+    if (due.length === 0) {
+      this.setStatus({
+        running: false,
+        progress: null,
+        lastCheckedAt: now.toISOString(),
+        lastError: null
+      })
+      this.scheduleNext()
+      this.events.onCycleFinished()
+      return
+    }
 
     this.setStatus({ running: true, progress: { done: 0, total: due.length }, lastError: null, nextCheckAt: null })
     const fresh: Post[] = []

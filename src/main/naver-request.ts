@@ -58,3 +58,32 @@ export function fetchRss(blogId: string, cache: { etag: string | null; lastModif
     return { kind: 'ok', feed, etag: res.headers.get('etag'), lastModified: res.headers.get('last-modified') }
   })
 }
+
+const LATEST_CACHE_MS = 10 * 60_000
+const latestPostCache = new Map<string, { logNo: string | null; at: number }>()
+
+/**
+ * 사용자가 답방 목록에서 직접 클릭한 블로그의 가장 최신 글 번호를 RSS로 조회한다.
+ * 백그라운드 자동 요청이 아니라 사용자의 클릭 1건이므로 백그라운드 큐를 기다리지 않고 바로 확인한다.
+ * 실패하거나 공개 글이 없으면 null을 돌려줘 블로그 홈으로 폴백하게 한다.
+ */
+export async function fetchLatestPostLogNo(blogId: string): Promise<string | null> {
+  const id = blogId.trim().toLowerCase()
+  if (!id) return null
+  const cached = latestPostCache.get(id)
+  if (cached && Date.now() - cached.at < LATEST_CACHE_MS) return cached.logNo
+  try {
+    const headers: Record<string, string> = {
+      'User-Agent': `Masil/${app.getVersion()} (RSS reader; +https://github.com/minipaper/masil)`,
+      Accept: 'application/rss+xml, application/xml;q=0.9, */*;q=0.1'
+    }
+    const res = await fetch(rssUrl(id), { headers, signal: AbortSignal.timeout(5000), redirect: 'follow' })
+    if (!res.ok) return null
+    const feed = parseNaverRss(await res.text())
+    const logNo = feed.items[0]?.logNo ?? null
+    latestPostCache.set(id, { logNo, at: Date.now() })
+    return logNo
+  } catch {
+    return null
+  }
+}

@@ -21,6 +21,7 @@ export const DEFAULT_AI: AiSettings = {
 
 export const DEFAULT_SETTINGS: StoredSettings = {
   checkIntervalMinutes: DEFAULT_CHECK_INTERVAL_MINUTES,
+  checkOncePerDay: true,
   quietHours: { enabled: false, start: '23:00', end: '08:00' },
   launchAtLogin: false,
   myBlogId: null,
@@ -45,6 +46,7 @@ function normalize(s: StoredSettings): StoredSettings {
   return {
     ...s,
     checkIntervalMinutes: clampCheckInterval(s.checkIntervalMinutes),
+    checkOncePerDay: s.checkOncePerDay !== false,
     myBlogId: s.myBlogId ? parseBlogId(String(s.myBlogId)) : null,
     replyCheckPosts: clampInt(s.replyCheckPosts, REPLY_CHECK_POSTS.min, REPLY_CHECK_POSTS.max, REPLY_CHECK_POSTS.default),
     webviewMode: s.webviewMode === 'pc' ? 'pc' : 'mobile',
