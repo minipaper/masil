@@ -28,21 +28,27 @@
 
 <header class="titlebar" class:mac={platform === 'darwin'} class:win={platform === 'win32'}>
   <div class="label"><b>마실 공책</b></div>
-  <span class="status" aria-live="polite">
+  <span class="status" aria-live="polite" title="이웃 블로그의 새 글을 마지막으로 확인한 시각과 다음 자동 확인 시각이에요.">
     {statusText}
     {#if appState.check.lastError && !appState.check.running}<em>{appState.check.lastError}</em>{/if}
   </span>
   {#if update.kind === 'downloading'}
-    <span class="update">새 버전 {update.version} 받는 중</span>
+    <span class="update" title="새 버전을 백그라운드에서 내려받고 있어요.">새 버전 {update.version} 받는 중</span>
   {:else if update.kind === 'ready'}
     <button class="tb update-ready" type="button" title="다시 시작하면 바로 적용돼요. 그냥 두면 마실을 종료할 때 설치돼요." onclick={() => window.masil.app.restartToUpdate()}>
       새 버전 {update.version} · 다시 시작
     </button>
   {/if}
-  <button class="tb" type="button" disabled={appState.check.running} onclick={() => window.masil.check.now()}>
+  <button
+    class="tb"
+    type="button"
+    title="이웃 명단에 등록된 블로그들의 새 글을 지금 바로 확인해요."
+    disabled={appState.check.running}
+    onclick={() => window.masil.check.now()}
+  >
     지금 확인
   </button>
-  <button class="tb" type="button" onclick={() => appState.openSettings(true)}>설정</button>
+  <button class="tb" type="button" title="AI 연결, 댓글 톤, 확인 주기, 내 블로그, 백업을 설정해요." onclick={() => appState.openSettings(true)}>설정</button>
 </header>
 
 <style>

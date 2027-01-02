@@ -69,11 +69,18 @@
   <form class="add" onsubmit={add}>
     <div class="label-row">
       <label for="neighbor-input">블로그 ID나 주소</label>
-      <button type="button" class="import-btn" onclick={() => (appState.importOpen = true)}>내 이웃 목록에서 가져오기</button>
+      <button
+        type="button"
+        class="import-btn"
+        title="네이버 이웃 관리 화면에서 이웃을 골라 마실 출석부에 한꺼번에 등록해요."
+        onclick={() => (appState.importOpen = true)}
+      >
+        내 이웃 목록에서 가져오기
+      </button>
     </div>
     <div class="row">
       <input id="neighbor-input" bind:value={input} placeholder="예: springrain 또는 blog.naver.com/springrain" disabled={adding} />
-      <button type="submit" disabled={adding || !input.trim()}>{adding ? '확인 중' : '추가'}</button>
+      <button type="submit" title="이 블로그의 RSS를 확인해 마실 이웃 명단에 추가해요." disabled={adding || !input.trim()}>{adding ? '확인 중' : '추가'}</button>
     </div>
     {#if message}<p class="msg" class:error={message.kind === 'error'} role="status">{message.text}</p>{/if}
   </form>
@@ -106,16 +113,20 @@
       <li class:quiet={quiet && isQuiet(n)}>
         <div class="head">
           <div class="who">
-            <span class="nm">{n.honorific || n.name}{#if appState.returnVisitIds.has(n.blogId)}<span class="visit" title="내 글에 댓글을 달아 준 이웃이에요">답방</span>{/if}</span>
-            <span class="id">{n.blogId}{#if n.blogTitle && n.blogTitle !== n.name}, {n.blogTitle}{/if}{#if n.failCount > 0}<em> 확인 실패 {n.failCount}회</em>{/if}</span>
+            <span class="nm">
+              {n.honorific || n.name}{#if appState.returnVisitIds.has(n.blogId)}<span class="visit" title="최근 내 글에 댓글이나 공감을 남겨 준 이웃이에요.">답방</span>{/if}
+            </span>
+            <span class="id">
+              {n.blogId}{#if n.blogTitle && n.blogTitle !== n.name}, {n.blogTitle}{/if}{#if n.failCount > 0}<em title="새 글(RSS) 확인이 연속으로 {n.failCount}번 실패했어요. 비공개 블로그이거나 주소가 바뀌었을 수 있어요."> 확인 실패 {n.failCount}회</em>{/if}
+            </span>
             <span class="last">
               {formatLastComment(n.lastCommentAt)}{#if appState.pendingNeighborIds.has(n.id)}, 들를 글 있음{/if}
             </span>
           </div>
           <div class="btns">
-            <button type="button" title="{n.blogId} 블로그를 가운데에 열어요" onclick={() => api.naver.open(n.blogId)}>블로그</button>
-            <button type="button" onclick={() => (editingId = editingId === n.id ? null : n.id)}>수첩</button>
-            <button type="button" onclick={() => (confirmDeleteId = n.id)}>지우기</button>
+            <button type="button" title="{n.blogId} 블로그를 가운데에 열어요." onclick={() => api.naver.open(n.blogId)}>블로그</button>
+            <button type="button" title="이 이웃의 호칭, 말투, 친밀도, 메모를 열거나 고쳐요." onclick={() => (editingId = editingId === n.id ? null : n.id)}>수첩</button>
+            <button type="button" title="마실 출석부 명단에서 빼요. (네이버 이웃은 유지되고 댓글 기록도 남아요)" onclick={() => (confirmDeleteId = n.id)}>지우기</button>
           </div>
         </div>
         {#if confirmDeleteId === n.id}

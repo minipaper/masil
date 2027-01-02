@@ -94,12 +94,12 @@
 
 <main class="page view">
   <div class="addr">
-    <button type="button" aria-label="뒤로" disabled={!naver?.canGoBack} onclick={() => api.naver.nav('back')}>‹</button>
-    <button type="button" aria-label="앞으로" disabled={!naver?.canGoForward} onclick={() => api.naver.nav('forward')}>›</button>
-    <button type="button" aria-label="새로고침" disabled={!naver?.visible} onclick={() => api.naver.nav('reload')}>↻</button>
+    <button type="button" aria-label="뒤로" title="이전 페이지로 돌아가요." disabled={!naver?.canGoBack} onclick={() => api.naver.nav('back')}>‹</button>
+    <button type="button" aria-label="앞으로" title="다음 페이지로 이동해요." disabled={!naver?.canGoForward} onclick={() => api.naver.nav('forward')}>›</button>
+    <button type="button" aria-label="새로고침" title="지금 보고 있는 화면을 새로고침해요." disabled={!naver?.visible} onclick={() => api.naver.nav('reload')}>↻</button>
     <input
       class="url"
-      title={naver?.url}
+      title={naver?.url ? `${naver.url}\n클릭해서 다른 블로그 ID나 네이버 블로그 주소를 입력하고 Enter를 누를 수 있어요.` : '블로그 ID나 네이버 블로그 주소를 넣고 Enter를 누르면 열려요.'}
       value={editing ? addr : shownUrl}
       oninput={(e) => (addr = e.currentTarget.value)}
       onfocus={startEdit}
@@ -124,13 +124,13 @@
       </button>
     {/if}
     {#if post && pending}
-      <button type="button" class="act" onclick={() => appState.skipSelected()}>건너뛰기{#if round}<kbd>S</kbd>{/if}</button>
+      <button type="button" class="act" title="이 글은 댓글 없이 건너뜀(△)으로 표시하고 넘어가요. (단축키 S)" onclick={() => appState.skipSelected()}>건너뛰기{#if round}<kbd>S</kbd>{/if}</button>
     {/if}
     {#if appState.pendingOthers > 0 || (round && !appState.roundFinished)}
-      <button type="button" class="act" onclick={next}>다음 글{#if round}<kbd>→</kbd>{/if}</button>
+      <button type="button" class="act" title="이 글은 그대로 두고 다음 남은 글로 이동해요. (단축키 →)" onclick={next}>다음 글{#if round}<kbd>→</kbd>{/if}</button>
     {/if}
     {#if round && !appState.roundFinished}
-      <button type="button" class="act quiet" onclick={() => appState.endRound()}>마실 그만</button>
+      <button type="button" class="act quiet" title="연속 마실 모드를 끝내고 자유롭게 둘러봐요." onclick={() => appState.endRound()}>마실 그만</button>
     {/if}
     <button
       type="button"
@@ -139,9 +139,9 @@
       onclick={openMyBlog}>내 블로그</button
     >
     {#if naver?.loggedIn}
-      <span class="login">로그인됨</span>
+      <span class="login" title="네이버에 로그인된 상태예요. 비밀번호는 마실이 저장하지 않아요.">로그인됨</span>
     {:else}
-      <button type="button" class="act strong" onclick={() => api.naver.nav('login')}>네이버 로그인</button>
+      <button type="button" class="act strong" title="가운데 화면에서 네이버에 직접 로그인해요." onclick={() => api.naver.nav('login')}>네이버 로그인</button>
     {/if}
   </div>
   <div class="host" bind:this={host}>

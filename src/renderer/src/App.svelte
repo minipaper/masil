@@ -96,11 +96,29 @@
     void appState.saveSettings({ rightCollapsed: v })
   }
 
-  const tabs: { id: LeftTab; label: () => string; badge?: () => number }[] = [
-    { id: 'today', label: () => '오늘 새 글' },
-    { id: 'neighbors', label: () => `이웃 명단 ${appState.neighbors.length}` },
-    { id: 'quiet', label: () => '오래 못 간 집' },
-    { id: 'buddy', label: () => '서이추', badge: () => appState.buddyPendingCount }
+  const tabs: { id: LeftTab; label: () => string; tip: () => string; badge?: () => number; badgeTip?: () => string }[] = [
+    {
+      id: 'today',
+      label: () => '오늘 새 글',
+      tip: () => '내 글에 댓글·공감을 남긴 답방 대상과 최근 3일 안의 이웃 새 글을 출석부처럼 봐요.'
+    },
+    {
+      id: 'neighbors',
+      label: () => `이웃 명단 ${appState.neighbors.length}`,
+      tip: () => '마실에 등록한 이웃 목록이에요. 이웃 추가, 수첩(호칭·말투·메모) 수정, 가져오기를 해요.'
+    },
+    {
+      id: 'quiet',
+      label: () => '오래 못 간 집',
+      tip: () => '마지막으로 댓글을 남긴 지 오래된 이웃부터 보여 줘요.'
+    },
+    {
+      id: 'buddy',
+      label: () => '서이추',
+      tip: () => '서로이웃 후보를 모아 두고, 신청 문구와 그룹을 미리 채워 편하게 신청해요.',
+      badge: () => appState.buddyPendingCount,
+      badgeTip: () => `서로이웃 신청 대기 중인 후보가 ${appState.buddyPendingCount}명 있어요.`
+    }
   ]
 
   // 서이추 연속 모드 단축키: S 건너뛰기, → 다음. 앱 화면에 포커스가 있을 때만 (웹뷰 입력은 가로채지 않는다)
@@ -128,32 +146,44 @@
   <aside class="page roll">
     <div class="roll-head">
       <h2>{today} 출석부</h2>
-      <p class="counts">답방 {appState.pendingVisitCount}곳 남음 · 새 글 {appState.newPostCount}곳</p>
+      <p class="counts" title="아직 답방하지 않은 블로그 수와 안 들른 이웃 새 글 수예요.">
+        답방 {appState.pendingVisitCount}곳 남음 · 새 글 {appState.newPostCount}곳
+      </p>
       <div class="visit-check">
         {#if visit?.running && visit.automatic}
           <p class="status auto" role="status">답방 확인 중…</p>
         {:else if visit?.running}
           <p class="status" role="status">
-            내 글을 차례로 여는 중 <b>{visit.done}</b>/{visit.total || '?'}{#if visit.found > 0}, 읽은 댓글 {visit.found}개{/if}
+            내 글을 차례로 여는 중 <b>{visit.done}</b>/{visit.total || '?'}{#if visit.found > 0}, 읽은 반응 {visit.found}건{/if}
           </p>
           <progress max={visit.total || 1} value={visit.done}></progress>
-          <button type="button" class="ghost" onclick={() => api.visits.cancel()}>그만하기</button>
+          <button type="button" class="ghost" title="진행 중인 답방 확인을 중단해요." onclick={() => api.visits.cancel()}>그만하기</button>
         {:else}
           <p class="check-line">
-            <span>{visit?.lastAt ? `답방 확인: ${formatAgo(visit.lastAt, new Date(now))}` : '답방 확인 전'}</span>
-            <button type="button" class="ghost" disabled={!myBlogId} onclick={() => api.visits.scan()}>지금 확인</button>
+            <span title="내 최신 글의 댓글과 공감 목록을 마지막으로 확인한 시각이에요.">
+              {visit?.lastAt ? `답방 확인: ${formatAgo(visit.lastAt, new Date(now))}` : '답방 확인 전'}
+            </span>
+            <button
+              type="button"
+              class="ghost"
+              title="내 최신 글 {postsToCheck}편의 댓글과 공감 목록을 지금 바로 확인해요."
+              disabled={!myBlogId}
+              onclick={() => api.visits.scan()}
+            >
+              지금 확인
+            </button>
           </p>
           {#if !myBlogId}
             <p class="hint">설정의 "내 블로그"에서 블로그 ID를 먼저 찾아 주세요.</p>
           {:else}
-            <p class="hint">내 최신 글 {postsToCheck}편의 댓글을 새 글 확인 때마다 저절로 살펴봐요. 네이버에 로그인해 두어야 해요.</p>
+            <p class="hint">내 최신 글 {postsToCheck}편의 댓글과 공감을 새 글 확인 때마다 저절로 살펴봐요. 네이버에 로그인해 두어야 해요.</p>
           {/if}
           {#if visit?.message && (!visit.automatic || (visit.failed ?? 0) > 0 || visit.diag)}<p class="msg" role="status">{visit.message}</p>{/if}
           {#if note}<p class="msg" role="status">{note}</p>{/if}
           {#if visit?.diag}
             <p class="hint">
               진단 정보에는 단계와 개수만 있고 이름, 블로그 ID, 댓글 내용은 없어요. 복사해서 개발자에게 보내 주세요.
-              <button type="button" class="ghost" onclick={copyDiag}>{copied ? '복사했어요' : '진단 정보 복사'}</button>
+              <button type="button" class="ghost" title="오류 진단용 요약 정보를 클립보드에 복사해요." onclick={copyDiag}>{copied ? '복사했어요' : '진단 정보 복사'}</button>
             </p>
           {/if}
         {/if}
@@ -161,8 +191,14 @@
     </div>
     <div class="switch" role="tablist">
       {#each tabs as t (t.id)}
-        <button type="button" role="tab" aria-selected={appState.leftTab === t.id} onclick={() => (appState.leftTab = t.id)}>
-          {t.label()}{#if t.badge && t.badge() > 0}<span class="badge">{t.badge()}</span>{/if}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={appState.leftTab === t.id}
+          title={t.tip()}
+          onclick={() => (appState.leftTab = t.id)}
+        >
+          {t.label()}{#if t.badge && t.badge() > 0}<span class="badge" title={t.badgeTip?.()}>{t.badge()}</span>{/if}
         </button>
       {/each}
     </div>
@@ -179,14 +215,20 @@
     </div>
     {#if appState.leftTab === 'today'}
       <div class="legend">
-        <span><Mark kind="comment" label="" />댓글</span>
-        <span><Mark kind="read" label="" />읽음, 공감</span>
-        <span><Mark kind="skip" label="" />건너뜀</span>
+        <span title="빨간 동그라미: 댓글 등록까지 확인된 글"><Mark kind="comment" label="" />댓글</span>
+        <span title="파란 동그라미: 열어 읽었거나 공감(하트)을 누른 글"><Mark kind="read" label="" />읽음, 공감</span>
+        <span title="회색 세모: 댓글을 남기지 않고 건너뛴 글"><Mark kind="skip" label="" />건너뜀</span>
       </div>
     {/if}
     {#if appState.leftTab !== 'buddy'}
       <div class="start">
-        <button class="pencil" type="button" disabled={appState.pendingCount === 0} onclick={() => appState.startRound()}>
+        <button
+          class="pencil"
+          type="button"
+          title="출석부에 남은 답방과 이웃 새 글을 위에서부터 한 편씩 차례로 열어요. (단축키: → 다음, S 건너뛰기, 1~3 초안 채우기)"
+          disabled={appState.pendingCount === 0}
+          onclick={() => appState.startRound()}
+        >
           <span class="tip"></span>
           <span class="body">마실 시작 <small>{appState.pendingCount > 0 ? `남은 ${appState.pendingCount}편` : '들를 글 없음'}</small></span>
           <span class="ferrule"></span><span class="eraser"></span>
@@ -203,6 +245,7 @@
     role="separator"
     aria-orientation="vertical"
     aria-label="왼쪽 패널 폭"
+    title="좌우로 끌어서 왼쪽 출석부 폭을 조절할 수 있어요."
     aria-valuenow={left}
     tabindex="0"
     onpointerdown={(e) => startDrag('left', e)}
@@ -212,7 +255,7 @@
   <WebPane />
 
   {#if collapsed}
-    <button type="button" class="reopen" onclick={() => setCollapsed(false)}>초안 펼치기</button>
+    <button type="button" class="reopen" title="접어 둔 오른쪽 초안·이웃 수첩 패널을 다시 펼쳐요." onclick={() => setCollapsed(false)}>초안 펼치기</button>
   {:else}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
@@ -220,6 +263,7 @@
       role="separator"
       aria-orientation="vertical"
       aria-label="오른쪽 패널 폭"
+      title="좌우로 끌어서 오른쪽 초안 패널 폭을 조절할 수 있어요."
       aria-valuenow={right}
       tabindex="0"
       onpointerdown={(e) => startDrag('right', e)}

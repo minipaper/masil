@@ -8,6 +8,7 @@
 </script>
 
 <svg viewBox="0 0 20 20" role="img" aria-label={label}>
+  {#if label}<title>{label}</title>{/if}
   {#if kind === 'read'}
     <path d={CIRCLE} fill="none" stroke="var(--pen-blue)" stroke-width="1.6" stroke-linecap="round" />
   {:else if kind === 'comment'}

@@ -55,8 +55,8 @@
         {/each}
       </ul>
       <div class="row-end">
-        <button type="button" class="ghost" onclick={() => style?.proposal && api.style.reject(style.proposal.id)}>그대로 두기</button>
-        <button type="button" class="primary" onclick={() => style?.proposal && approve(style.proposal.id)}>개정안 적용</button>
+        <button type="button" class="ghost" title="이번 개정안은 적용하지 않고 현재 가이드를 그대로 유지해요." onclick={() => style?.proposal && api.style.reject(style.proposal.id)}>그대로 두기</button>
+        <button type="button" class="primary" title="AI가 제안한 새 문체 가이드를 바로 적용해요." onclick={() => style?.proposal && approve(style.proposal.id)}>개정안 적용</button>
       </div>
     </div>
   {/if}
@@ -73,10 +73,10 @@
   <div class="row-end">
     {#if style?.error}<span class="err" role="alert">{style.error}</span>{/if}
     {#if saved}<span class="ok" role="status">적용했어요.</span>{/if}
-    <button type="button" class="ghost" disabled={style?.busy} onclick={() => api.style.refresh()}>
+    <button type="button" class="ghost" title="지금까지 쌓인 내 댓글을 바탕으로 AI가 문체 가이드 개정안을 새로 만들어요." disabled={style?.busy} onclick={() => api.style.refresh()}>
       {style?.busy ? '정리하는 중' : '지금 정리하기'}
     </button>
-    <button type="button" class="ghost" disabled={!dirty} onclick={save}>고친 가이드 적용</button>
+    <button type="button" class="ghost" title="직접 고친 문체 가이드를 바로 저장해 다음 초안부터 반영해요." disabled={!dirty} onclick={save}>고친 가이드 적용</button>
   </div>
   <p class="hint">가이드를 비우고 적용하면 초안에 가이드를 넣지 않아요.</p>
 </section>

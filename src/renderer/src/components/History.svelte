@@ -11,10 +11,10 @@
   <ul class="past">
     {#each appState.history as c (c.id)}
       <li>
-        <span class="on">
+        <span class="on" title="{formatPostTime(c.clickedAt)}{c.postTitle ? ` · ${c.postTitle}` : ''}">
           {formatPostTime(c.clickedAt)}{#if c.postTitle}, 「{c.postTitle}」{/if}
-          {#if c.isSecret}<em>비밀 댓글</em>{/if}
-          {#if c.status === 'pending'}<em class="warn">등록 확인 중</em>{/if}
+          {#if c.isSecret}<em title="비밀 댓글로 등록한 기록이에요.">비밀 댓글</em>{/if}
+          {#if c.status === 'pending'}<em class="warn" title="등록 버튼을 눌렀지만 댓글 목록에서 아직 확인되지 않은 상태예요.">등록 확인 중</em>{/if}
         </span>
         <q>{c.text}</q>
       </li>

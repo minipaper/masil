@@ -95,19 +95,19 @@
     <ol class="steps">
       <li class:done={loggedIn}>
         <span>네이버 로그인</span>
-        {#if loggedIn}<em>됨</em>{:else}<button type="button" class="link" onclick={() => api.naver.nav('login')}>로그인하기</button>{/if}
+        {#if loggedIn}<em>됨</em>{:else}<button type="button" class="link" title="가운데 화면에서 네이버에 로그인해요." onclick={() => api.naver.nav('login')}>로그인하기</button>{/if}
       </li>
       <li class:done={!!myBlogId}>
         <span>내 블로그</span>
-        {#if myBlogId}<em>{myBlogId}</em>{:else}<button type="button" class="link" disabled={!loggedIn} onclick={() => api.findMyBlog()}>찾기</button>{/if}
+        {#if myBlogId}<em>{myBlogId}</em>{:else}<button type="button" class="link" title="내 블로그로 이동해 블로그 ID를 자동으로 읽어 와요." disabled={!loggedIn} onclick={() => api.findMyBlog()}>찾기</button>{/if}
       </li>
       <li>
         <span>이웃 목록 열기</span>
-        <button type="button" class="link" disabled={!loggedIn || !myBlogId} onclick={openPage}>웹뷰에 열기</button>
+        <button type="button" class="link" title="가운데 웹뷰에 네이버 이웃 관리 화면을 열어요." disabled={!loggedIn || !myBlogId} onclick={openPage}>웹뷰에 열기</button>
       </li>
       <li>
         <span>보이는 화면에서 읽기</span>
-        <button type="button" class="primary" disabled={!loggedIn || scanning} onclick={scan}>{scanning ? '읽는 중' : '읽기'}</button>
+        <button type="button" class="primary" title="지금 웹뷰에 보이는 이웃 블로그 링크들을 아래 목록으로 읽어 와요." disabled={!loggedIn || scanning} onclick={scan}>{scanning ? '읽는 중' : '읽기'}</button>
       </li>
     </ol>
     <p class="hint">
@@ -149,7 +149,13 @@
         {/each}
       </ul>
       <div class="go">
-        <button type="button" class="primary" disabled={chosen.length === 0 || progress?.running} onclick={run}>
+        <button
+          type="button"
+          class="primary"
+          title="선택한 이웃들의 RSS를 3~6초 간격으로 하나씩 확인해 마실 이웃 명단에 등록해요."
+          disabled={chosen.length === 0 || progress?.running}
+          onclick={run}
+        >
           고른 {chosen.length}명 명단에 적기
         </button>
         {#if chosen.length > 0}<span class="hint">약 {eta}분 걸려요</span>{/if}

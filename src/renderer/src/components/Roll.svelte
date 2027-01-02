@@ -52,6 +52,19 @@
     else await api.naver.open(target.blogId)
   }
 
+  const FILTER_TIP: Record<string, string> = {
+    all: '답방할 분, 이웃 새 글, 다녀옴 목록을 모두 보여 줘요.',
+    pending: '아직 답방하지 않은 분과 안 읽은 이웃 새 글만 모아 봐요.',
+    visits: '최근 30일 안에 내 글에 댓글이나 공감을 남긴 분을 모두 봐요 (아직인 분 먼저).',
+    done: '이미 댓글을 남겼거나 건너뛴 글, 답방 완료한 분을 모아 봐요.'
+  }
+
+  function visitRowTip(v: ReturnVisitItem): string {
+    if (v.visitedAt) return '이미 답방을 마친 분이에요. 누르면 블로그를 다시 열어요.'
+    if (v.kind === 'like') return '내 글에 공감만 눌러 준 분이에요. 눌러서 블로그에 가 공감(하트)만 눌러도 답방 완료돼요.'
+    return '내 글에 댓글을 달아 준 분이에요. 눌러서 블로그에 가 댓글을 남기면 답방 완료돼요.'
+  }
+
   function groupHeading(postTitle: string, visits: readonly ReturnVisitItem[]): string {
     const title = postTitle || '내 글'
     const c = visits.filter((v) => v.kind !== 'like').length
@@ -77,25 +90,43 @@
 {#snippet visitRow(v: ReturnVisitItem, showDone: boolean)}
   {@const target = targetOf(v)}
   <li class:visited={v.visitedAt !== null}>
-    <button type="button" class="row-btn visit-row" onclick={() => openVisit(v)}>
+    <button type="button" class="row-btn visit-row" title={visitRowTip(v)} onclick={() => openVisit(v)}>
       <span class="nm">
         {v.name}
         {#if v.kind === 'like'}
-          <span class="like-badge">♥ 공감</span>
-          {#if v.likeCount > 1}<span class="cnt">{v.likeCount}편</span>{/if}
+          <span
+            class="like-badge"
+            title="버튼이 아니라 상태 표시예요. 댓글 없이 내 글에 공감(하트)만 눌러 준 분이라, 가서 공감만 눌러 주셔도 답방 완료돼요."
+            >♥ 공감만</span
+          >
+          {#if v.likeCount > 1}
+            <span class="cnt" title="최근 30일 안에 내 글 {v.likeCount}편에 공감을 눌러 준 분이에요.">{v.likeCount}편</span>
+          {/if}
         {:else}
-          {#if v.kind === 'both'}<span class="like-mini" title="공감도 눌렀어요">♥</span>{/if}
-          {#if v.count > 1}<span class="cnt">댓글 {v.count}번</span>{/if}
+          {#if v.kind === 'both'}
+            <span class="like-mini" title="내 글에 댓글도 달고 공감(하트)도 함께 눌러 준 분이에요.">♥</span>
+          {/if}
+          {#if v.count > 1}
+            <span class="cnt" title="최근 30일 안에 내 글에 댓글을 {v.count}번 달아 준 분이에요.">댓글 {v.count}번</span>
+          {/if}
         {/if}
-        {#if showDone && v.visitedAt}<span class="done-badge">답방 완료</span>{/if}
+        {#if showDone && v.visitedAt}
+          <span class="done-badge" title="답방을 마친 분이에요 ({formatPostTime(v.visitedAt)}).">답방 완료</span>
+        {/if}
       </span>
-      <span class="sub" title={formatPostTime(v.lastAt)}>
+      <span class="sub" title="{v.kind === 'like' ? '공감 발견 시각' : '댓글 시각'}: {formatPostTime(v.lastAt)}">
         {visitTargetTitle(target)} · {formatAgo(v.lastAt)} {v.kind === 'like' ? '공감' : '댓글'}
       </span>
       <span class="sub id">{v.blogId}{#if !v.neighborId}, 이웃 명단에 없음{/if}</span>
     </button>
     {#if !v.neighborId}
-      <button type="button" class="add" disabled={adding !== null} onclick={() => add(v.blogId)}>
+      <button
+        type="button"
+        class="add"
+        title="이 블로그를 마실 이웃 명단에 추가해 새 글을 받아 봐요."
+        disabled={adding !== null}
+        onclick={() => add(v.blogId)}
+      >
         {adding === v.blogId ? '확인 중' : '명단에 추가'}
       </button>
     {/if}
@@ -115,13 +146,24 @@
   <div class="tools">
     <div class="chips" role="group" aria-label="보여 줄 글">
       {#each ROLL_FILTERS as f (f.id)}
-        <button type="button" class:on={appState.rollFilter === f.id} aria-pressed={appState.rollFilter === f.id} onclick={() => appState.setRollFilter(f.id)}>
+        <button
+          type="button"
+          class:on={appState.rollFilter === f.id}
+          aria-pressed={appState.rollFilter === f.id}
+          title={FILTER_TIP[f.id]}
+          onclick={() => appState.setRollFilter(f.id)}
+        >
           {f.label} <small>{counts[f.id]}</small>
         </button>
       {/each}
     </div>
     {#if showNewSection}
-      <select aria-label="정렬" value={appState.rollSort} onchange={(e) => appState.setRollSort(e.currentTarget.value as RollSort)}>
+      <select
+        aria-label="정렬"
+        title="이웃 새 글 목록의 정렬 순서를 바꿔요."
+        value={appState.rollSort}
+        onchange={(e) => appState.setRollSort(e.currentTarget.value as RollSort)}
+      >
         {#each ROLL_SORTS as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
       </select>
     {/if}
@@ -146,7 +188,9 @@
       <section class="visit-section" aria-label="답방">
         {#each view.visitGroups as g (g.logNo)}
           <div class="group">
-            <p class="group-head">{groupHeading(g.postTitle, g.visits)}</p>
+            <p class="group-head" title="이 내 글에 댓글이나 공감을 남겨 주신 분들 중 아직 답방하지 않은 목록이에요.">
+              {groupHeading(g.postTitle, g.visits)}
+            </p>
             <ul class="visits">
               {#each g.visits as v (v.blogId)}
                 {@render visitRow(v, false)}
@@ -165,22 +209,35 @@
         {:else}
           <table>
             <thead>
-              <tr><th>이웃과 새 글</th><th>읽음</th><th>공감</th><th>댓글</th></tr>
+              <tr>
+                <th title="이웃마다 최근 3일 안의 가장 최신 새 글 1편씩만 보여 줘요.">이웃과 새 글</th>
+                <th title="○: 글을 열어 읽음 / △: 건너뜀 / ·: 아직 안 봄">읽음</th>
+                <th title="○: 내가 공감(하트) 버튼을 직접 눌렀음 / ·: 아직 안 누름">공감</th>
+                <th title="○: 내가 댓글을 등록해 확인됨 / ·: 아직 안 남김">댓글</th>
+              </tr>
             </thead>
             <tbody>
               {#each view.newRows as { post: p, more } (p.id)}
                 {@const late = lateLabel(p)}
                 <tr class:current={p.id === appState.selectedPostId}>
                   <td class="who">
-                    <button type="button" class="row-btn" onclick={() => appState.openPost(p.id)}>
-                      <span class="nm">{p.neighborName}{#if late}<span class="late">{late}</span>{/if}</span>
+                    <button type="button" class="row-btn" title="누르면 가운데 화면에 이 글을 열어요." onclick={() => appState.openPost(p.id)}>
+                      <span class="nm">
+                        {p.neighborName}{#if late}<span class="late" title="마지막으로 댓글을 남긴 지 {late} 지난 이웃이에요.">{late}</span>{/if}
+                      </span>
                       <span class="pt">{p.title}</span>
                       <span class="tm">{formatPostTime(p.publishedAt)}{#if more > 0}<span class="more" title="이웃마다 가장 최근 글 하나만 들러요. 댓글을 남기면 나머지도 들른 것으로 쳐요">, 이 이웃의 다른 새 글 {more}편</span>{/if}</span>
                     </button>
                   </td>
-                  <td class="mark"><Mark kind={readKind(p)} label={p.status === 'skipped' ? '건너뜀' : readKind(p) === 'read' ? '읽음' : '아직'} /></td>
-                  <td class="mark"><Mark kind={p.liked ? 'read' : 'none'} label={p.liked ? '공감함' : '아직'} /></td>
-                  <td class="mark"><Mark kind={p.status === 'commented' ? 'comment' : 'none'} label={p.status === 'commented' ? '댓글 남김' : '아직'} /></td>
+                  <td class="mark" title={p.status === 'skipped' ? '건너뛴 글이에요.' : readKind(p) === 'read' ? '열어 본 글이에요.' : '아직 열지 않은 글이에요.'}>
+                    <Mark kind={readKind(p)} label={p.status === 'skipped' ? '건너뜀' : readKind(p) === 'read' ? '읽음' : '아직'} />
+                  </td>
+                  <td class="mark" title={p.liked ? '내가 공감(하트)을 눌렀어요.' : '아직 공감을 누르지 않았어요.'}>
+                    <Mark kind={p.liked ? 'read' : 'none'} label={p.liked ? '공감함' : '아직'} />
+                  </td>
+                  <td class="mark" title={p.status === 'commented' ? '댓글 등록이 확인됐어요.' : '아직 댓글을 남기지 않았어요.'}>
+                    <Mark kind={p.status === 'commented' ? 'comment' : 'none'} label={p.status === 'commented' ? '댓글 남김' : '아직'} />
+                  </td>
                 </tr>
               {/each}
             </tbody>
@@ -192,7 +249,13 @@
     {#if showDoneSection}
       <section class="done-section" aria-label="다녀옴">
         {#if filter === 'all'}
-          <button type="button" class="sec-toggle" aria-expanded={doneOpen} onclick={() => (doneOpen = !doneOpen)}>
+          <button
+            type="button"
+            class="sec-toggle"
+            aria-expanded={doneOpen}
+            title="이미 다녀온 글과 답방 완료한 분 목록을 펼치거나 접어요."
+            onclick={() => (doneOpen = !doneOpen)}
+          >
             다녀옴 <small>{counts.done}</small>
             <span class="caret">{doneOpen ? '접기' : '펼치기'}</span>
           </button>
@@ -205,7 +268,12 @@
           {:else}
             <table>
               <thead>
-                <tr><th>이웃과 새 글</th><th>읽음</th><th>공감</th><th>댓글</th></tr>
+                <tr>
+                  <th>이웃과 새 글</th>
+                  <th title="○: 글을 열어 읽음 / △: 건너뜀 / ·: 아직 안 봄">읽음</th>
+                  <th title="○: 내가 공감(하트) 버튼을 직접 눌렀음 / ·: 아직 안 누름">공감</th>
+                  <th title="○: 내가 댓글을 등록해 확인됨 / ·: 아직 안 남김">댓글</th>
+                </tr>
               </thead>
               <tbody>
                 {#each view.doneEntries as e (e.kind === 'post' ? `p${e.row.post.id}` : `v${e.visit.blogId}`)}
@@ -214,22 +282,32 @@
                     {@const commented = p.status === 'commented' || e.row.commentedAt !== null}
                     <tr class="done" class:current={p.id === appState.selectedPostId}>
                       <td class="who">
-                        <button type="button" class="row-btn" onclick={() => appState.openPost(p.id)}>
-                          <span class="nm">{p.neighborName}{#if e.visit}<span class="done-badge">답방 완료</span>{:else if e.row.commentedAt}<span class="done-badge">{formatLastComment(e.row.commentedAt)}</span>{/if}</span>
+                        <button type="button" class="row-btn" title="누르면 가운데 화면에 이 글을 다시 열어요." onclick={() => appState.openPost(p.id)}>
+                          <span class="nm">
+                            {p.neighborName}{#if e.visit}<span class="done-badge" title="답방을 마친 분이에요.">답방 완료</span>{:else if e.row.commentedAt}<span class="done-badge" title="이 이웃 블로그에 댓글을 남겨 다녀온 것으로 표시됐어요.">{formatLastComment(e.row.commentedAt)}</span>{/if}
+                          </span>
                           <span class="pt">{p.title}</span>
                           <span class="tm">{formatPostTime(p.publishedAt)}</span>
                         </button>
                       </td>
-                      <td class="mark"><Mark kind={readKind(p)} label={p.status === 'skipped' ? '건너뜀' : readKind(p) === 'read' ? '읽음' : '아직'} /></td>
-                      <td class="mark"><Mark kind={p.liked ? 'read' : 'none'} label={p.liked ? '공감함' : '아직'} /></td>
-                      <td class="mark"><Mark kind={commented ? 'comment' : 'none'} label={commented ? '댓글 남김' : '아직'} /></td>
+                      <td class="mark" title={p.status === 'skipped' ? '건너뛴 글이에요.' : readKind(p) === 'read' ? '열어 본 글이에요.' : '아직 열지 않은 글이에요.'}>
+                        <Mark kind={readKind(p)} label={p.status === 'skipped' ? '건너뜀' : readKind(p) === 'read' ? '읽음' : '아직'} />
+                      </td>
+                      <td class="mark" title={p.liked ? '내가 공감(하트)을 눌렀어요.' : '아직 공감을 누르지 않았어요.'}>
+                        <Mark kind={p.liked ? 'read' : 'none'} label={p.liked ? '공감함' : '아직'} />
+                      </td>
+                      <td class="mark" title={commented ? '댓글을 남긴 이웃이에요.' : '아직 댓글을 남기지 않았어요.'}>
+                        <Mark kind={commented ? 'comment' : 'none'} label={commented ? '댓글 남김' : '아직'} />
+                      </td>
                     </tr>
                   {:else}
                     {@const v = e.visit}
                     <tr class="done">
                       <td class="who">
-                        <button type="button" class="row-btn" onclick={() => openVisit(v)}>
-                          <span class="nm">{v.name}<span class="done-badge">답방 완료</span></span>
+                        <button type="button" class="row-btn" title={visitRowTip(v)} onclick={() => openVisit(v)}>
+                          <span class="nm">
+                            {v.name}<span class="done-badge" title="답방을 마친 분이에요.">답방 완료</span>
+                          </span>
                           <span class="pt">{visitTargetTitle(e.target)}</span>
                           <span class="tm">{formatAgo(v.lastAt)} {v.kind === 'like' ? '공감' : '댓글'}</span>
                         </button>
@@ -376,19 +454,21 @@
   }
   .like-badge {
     margin-left: 6px;
-    padding: 0 5px;
+    padding: 0 6px;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--margin);
-    border: 1px solid var(--margin);
-    border-radius: 3px;
-    line-height: 16px;
+    background: rgba(214, 92, 88, 0.12);
+    border-radius: 999px;
+    line-height: 17px;
     display: inline-block;
+    cursor: help;
   }
   .like-mini {
     margin-left: 5px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--margin);
+    cursor: help;
   }
   .done-badge {
     margin-left: 6px;

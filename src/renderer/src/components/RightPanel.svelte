@@ -13,9 +13,9 @@
   const neighbor = $derived(appState.selectedNeighbor)
 
   const sections = [
-    { id: 'sec-drafts', label: '초안' },
-    { id: 'sec-memo', label: '수첩' },
-    { id: 'sec-history', label: '지난 댓글' }
+    { id: 'sec-drafts', label: '초안', tip: 'AI 댓글 초안(내 글이면 답글 초안) 영역으로 이동해요.' },
+    { id: 'sec-memo', label: '수첩', tip: '이웃의 호칭, 말투, 친밀도, 메모 영역으로 이동해요.' },
+    { id: 'sec-history', label: '지난 댓글', tip: '이 이웃에게 예전에 남긴 댓글 기록 영역으로 이동해요.' }
   ] as const
   let current = $state<string>('sec-drafts')
 
@@ -37,7 +37,7 @@
 <aside class="page right">
   <nav class="index" aria-label="오른쪽 패널 색인">
     {#each sections as s, i (s.id)}
-      <button type="button" class="t{i + 1}" aria-current={current === s.id} onclick={() => jump(s.id)}>{s.label}</button>
+      <button type="button" class="t{i + 1}" title={s.tip} aria-current={current === s.id} onclick={() => jump(s.id)}>{s.label}</button>
     {/each}
   </nav>
   <div class="sheet" bind:this={sheet}>
@@ -46,9 +46,16 @@
         <h2>{appState.isMyPost ? '내 글에 달린 댓글' : '댓글 초안'}</h2>
         <div class="sh-btns">
           {#if appState.currentPost && !appState.isMyPost && !appState.drafts?.needsSetup}
-            <button type="button" disabled={appState.drafts?.status === 'loading'} onclick={() => window.masil.drafts.generate()}>다시 쓰기</button>
+            <button
+              type="button"
+              title="지금 열린 글의 댓글 초안을 AI로 새로 써요."
+              disabled={appState.drafts?.status === 'loading'}
+              onclick={() => window.masil.drafts.generate()}
+            >
+              다시 쓰기
+            </button>
           {/if}
-          <button type="button" onclick={oncollapse} aria-label="오른쪽 패널 접기">접기</button>
+          <button type="button" title="오른쪽 패널을 접어 블로그 화면을 넓게 봐요." onclick={oncollapse} aria-label="오른쪽 패널 접기">접기</button>
         </div>
       </div>
       {#if appState.isMyPost}<Replies />{:else}<Drafts />{/if}
@@ -57,7 +64,9 @@
     <section id="sec-memo" class="block">
       <div class="sh">
         <h2>{neighbor ? `${neighbor.honorific || neighbor.name} 수첩` : '이웃 수첩'}</h2>
-        {#if neighbor && !editing}<button type="button" onclick={() => (editing = true)}>고치기</button>{/if}
+        {#if neighbor && !editing}
+          <button type="button" title="이 이웃의 호칭, 말투, 친밀도, 자유 메모를 고쳐요. AI 초안에 바로 반영돼요." onclick={() => (editing = true)}>고치기</button>
+        {/if}
       </div>
       {#if !neighbor}
         <p class="note">글을 열면 그 이웃의 호칭, 말투, 메모를 보여 드려요.</p>
@@ -65,9 +74,9 @@
         <div class="editor"><MemoEditor {neighbor} onsave={saveMemo} oncancel={() => (editing = false)} /></div>
       {:else}
         <dl class="fields">
-          <dt>호칭</dt><dd>{neighbor.honorific || '정하지 않음'}</dd>
-          <dt>말투</dt><dd>{SPEECH[neighbor.speech]}</dd>
-          <dt>친밀도</dt><dd><span class="near" aria-label="친밀도 {neighbor.closeness}">{'●'.repeat(neighbor.closeness)}{'○'.repeat(3 - neighbor.closeness)}</span></dd>
+          <dt title="AI 초안에서 이 이웃을 부를 이름이에요.">호칭</dt><dd>{neighbor.honorific || '정하지 않음'}</dd>
+          <dt title="AI 초안을 존댓말로 쓸지 반말로 쓸지 정해요.">말투</dt><dd>{SPEECH[neighbor.speech]}</dd>
+          <dt title="친밀도 (1: 조금, 2: 보통, 3: 아주 가까움)">친밀도</dt><dd><span class="near" title="친밀도 {neighbor.closeness}단계 ({['조금', '보통', '아주 가까움'][neighbor.closeness - 1]})" aria-label="친밀도 {neighbor.closeness}">{'●'.repeat(neighbor.closeness)}{'○'.repeat(3 - neighbor.closeness)}</span></dd>
           {#if neighbor.memo}<dd class="free">{neighbor.memo}</dd>{/if}
         </dl>
       {/if}

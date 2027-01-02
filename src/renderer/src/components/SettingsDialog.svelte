@@ -220,7 +220,7 @@
         </label>
         <div class="presets">
           {#each PRESETS as p (p.url)}
-            <button type="button" class="chip" class:on={form.baseUrl === p.url} onclick={() => pickPreset(p.url)}>{p.label}</button>
+            <button type="button" class="chip" class:on={form.baseUrl === p.url} title="{p.label} 기본 주소({p.url})를 채워 넣어요." onclick={() => pickPreset(p.url)}>{p.label}</button>
           {/each}
         </div>
         <label class="field">
@@ -245,7 +245,7 @@
             {:else}
               <input bind:value={form.model} aria-labelledby="model-label" placeholder="서비스에서 쓰는 모델 이름 그대로" spellcheck="false" />
             {/if}
-            <button type="button" class="ghost" disabled={modelsLoading || !form.baseUrl.trim()} onclick={loadModels}>
+            <button type="button" class="ghost" title="입력한 AI 서버에서 사용 가능한 모델 목록을 불러와요." disabled={modelsLoading || !form.baseUrl.trim()} onclick={loadModels}>
               {modelsLoading ? '불러오는 중' : '목록 불러오기'}
             </button>
           </div>
@@ -265,7 +265,7 @@
           <p class="hint">위 설정을 저장하고 이 문장을 모델에게 보내요. 답이 오면 제대로 연결된 거예요.</p>
           <div class="test-row">
             <input bind:value={testPrompt} aria-label="테스트 문장" />
-            <button type="button" class="primary" disabled={testing || saving} onclick={test}>{testing ? '기다리는 중' : '보내 보기'}</button>
+            <button type="button" class="primary" title="위 AI 설정을 저장하고 테스트 문장을 보내 연결이 잘 되는지 확인해요." disabled={testing || saving} onclick={test}>{testing ? '기다리는 중' : '보내 보기'}</button>
           </div>
           {#if testResult}
             <div class="test-result" class:fail={!testResult.ok} role="status">
@@ -308,9 +308,9 @@
 
         <h4>프롬프트에 넣을 예시</h4>
         <div class="nums">
-          <label>최근 내 댓글 <input type="number" min="0" max="10" bind:value={form.examples.recent} />개</label>
-          <label>이 이웃에게 쓴 댓글 <input type="number" min="0" max="10" bind:value={form.examples.neighbor} />개</label>
-          <label>초안을 고친 예 <input type="number" min="0" max="10" bind:value={form.examples.pairs} />쌍</label>
+          <label title="AI가 내 평소 말투를 참고하도록 최근에 등록한 내 댓글을 몇 개 넣을지 정해요.">최근 내 댓글 <input type="number" min="0" max="10" bind:value={form.examples.recent} />개</label>
+          <label title="이 이웃에게 예전에 남겼던 댓글을 몇 개 참고할지 정해요.">이 이웃에게 쓴 댓글 <input type="number" min="0" max="10" bind:value={form.examples.neighbor} />개</label>
+          <label title="AI 초안을 내가 직접 고쳐 등록한 앞뒤 비교 예시를 몇 쌍 넣을지 정해요.">초안을 고친 예 <input type="number" min="0" max="10" bind:value={form.examples.pairs} />쌍</label>
         </div>
         <p class="hint">많이 넣을수록 내 말투에 가까워지지만 토큰도 늘어나요.</p>
       </section>
@@ -346,7 +346,7 @@
           <span>블로그 ID</span>
           <span class="inline grow">
             <input bind:value={form.myBlogId} placeholder="로그인한 뒤 찾기를 누르세요" spellcheck="false" />
-            <button type="button" class="ghost" disabled={!appState.naver?.loggedIn} onclick={findMyBlog}>웹뷰에서 찾기</button>
+            <button type="button" class="ghost" title="가운데 웹뷰에 내 블로그를 열어 주소에서 내 블로그 ID를 자동으로 읽어 와요." disabled={!appState.naver?.loggedIn} onclick={findMyBlog}>웹뷰에서 찾기</button>
           </span>
         </label>
         <p class="hint">이웃 가져오기에 쓰고, 내 블로그는 이웃 명단에 넣지 않아요. 찾기를 누르면 웹뷰에 내 블로그를 열어 주소에서 ID를 읽어요.</p>
@@ -356,15 +356,15 @@
             내 최신 글 <input type="number" min={REPLY_CHECK_POSTS.min} max={REPLY_CHECK_POSTS.max} bind:value={form.replyCheckPosts} />편
           </span>
         </label>
-        <p class="hint">답방 확인 때 이만큼의 최신 글에서 댓글 단 분을 찾아요. 저절로 확인할 때는 3일 안 된 글은 새 글 확인 때마다, 14일 안 된 글은 6시간마다 보고, 그보다 오래된 글은 "지금 확인"을 눌렀을 때만 봐요.</p>
+        <p class="hint">답방 확인 때 이만큼의 최신 글에서 댓글과 공감을 남긴 분을 찾아요. 저절로 확인할 때는 3일 안 된 글은 새 글 확인 때마다, 14일 안 된 글은 6시간마다 보고, 그보다 오래된 글은 "지금 확인"을 눌렀을 때만 봐요.</p>
       </section>
 
       <section>
         <h3>데이터</h3>
         <p class="hint">이웃 명단, 출석부, 댓글 기록, 설정을 파일 하나로 내보내요. API 키와 네이버 로그인은 들어가지 않아요.</p>
         <div class="row-start">
-          <button type="button" class="ghost" onclick={exportData}>내보내기</button>
-          <button type="button" class="ghost" onclick={importData}>가져오기</button>
+          <button type="button" class="ghost" title="이웃 명단, 댓글 기록, 설정을 백업 파일(.sqlite)로 저장해요." onclick={exportData}>내보내기</button>
+          <button type="button" class="ghost" title="백업 파일에서 데이터를 복원해요. 현재 데이터는 먼저 자동 백업돼요." onclick={importData}>가져오기</button>
           {#if dataNote}<span class="data-note" class:error={!dataNote.ok}>{dataNote.text}</span>{/if}
         </div>
         <p class="hint">가져오면 지금 데이터를 먼저 자동으로 백업하고, 마실을 다시 시작해요.</p>

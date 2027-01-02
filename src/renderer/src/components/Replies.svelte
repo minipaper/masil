@@ -62,7 +62,7 @@
       {#if c.status === 'idle' || (c.status === 'error' && c.drafts.length === 0)}
         <div class="row">
           {#if c.error}<span class="err" role="alert">{c.error}</span>{/if}
-          <button type="button" class="ghost" onclick={() => api.replies.generate(c.commentNo)}>답글 초안</button>
+          <button type="button" class="ghost" title="이 댓글에 달 답글 초안을 AI로 두 가지 톤으로 써요." onclick={() => api.replies.generate(c.commentNo)}>답글 초안</button>
         </div>
       {:else if c.status === 'loading'}
         <p class="note busy" aria-live="polite">답글을 쓰는 중이에요…</p>
@@ -83,14 +83,14 @@
             use:autosize
           ></textarea>
           <div class="row">
-            <button type="button" class="fill" disabled={filling} onclick={() => fill(c, d.tone, d.text)}>채우기</button>
+            <button type="button" class="fill" title="이 댓글의 답글 입력칸을 열고 초안을 채워요. 등록 버튼은 직접 눌러 주세요." disabled={filling} onclick={() => fill(c, d.tone, d.text)}>채우기</button>
           </div>
         </div>
       {/each}
       {#if c.status === 'ready' || (c.status === 'error' && c.drafts.length > 0)}
         <div class="row">
           {#if c.error}<span class="err" role="alert">{c.error}</span>{/if}
-          <button type="button" class="ghost" onclick={() => api.replies.generate(c.commentNo)}>다시 쓰기</button>
+          <button type="button" class="ghost" title="이 댓글의 답글 초안을 새로 써요." onclick={() => api.replies.generate(c.commentNo)}>다시 쓰기</button>
         </div>
       {/if}
     </div>

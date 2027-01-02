@@ -125,18 +125,25 @@
       <span class="num" aria-hidden="true">{i + 1}</span>
       <div class="tone">
         <span>{d.tone}</span>
-        {#if usedId === d.id}<span class="used-note">댓글창에 채움</span>{/if}
+        {#if usedId === d.id}<span class="used-note" title="이 초안을 네이버 댓글 입력칸에 채워 두었어요. 다듬은 뒤 [등록]을 눌러 주세요.">댓글창에 채움</span>{/if}
       </div>
       <textarea
         class="text"
         rows="1"
+        title="채우기 전에 초안 문구를 여기서 바로 다듬을 수 있어요."
         aria-label="{i + 1}번 초안 ({d.tone})"
         value={textOf(d)}
         oninput={(e) => (edits[d.id] = e.currentTarget.value)}
         use:autosize
       ></textarea>
       <div class="row">
-        <button class="fill" type="button" disabled={filling || status === 'loading'} onclick={() => fill(d)}>
+        <button
+          class="fill"
+          type="button"
+          title="이 초안을 네이버 댓글 입력칸에 채워요. 등록 버튼은 직접 눌러 주세요. (단축키 {i + 1})"
+          disabled={filling || status === 'loading'}
+          onclick={() => fill(d)}
+        >
           채우기 <kbd>{i + 1}</kbd>
         </button>
       </div>

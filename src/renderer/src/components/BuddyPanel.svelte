@@ -47,6 +47,12 @@
     browse: '웹뷰 수집',
     manual: '직접 추가'
   }
+  const SOURCE_TIP: Record<BuddyCandidateSource, string> = {
+    visitor: '내 글에 댓글을 달아 준 비이웃에서 자동으로 모은 후보예요.',
+    'post-comment': '내가 열어 본 이웃 글의 댓글 목록에서 자동으로 모은 후보예요.',
+    browse: '웹뷰에서 검색·추천·블로그 화면을 보며 담은 후보예요.',
+    manual: '블로그 ID나 주소를 직접 입력해 추가한 후보예요.'
+  }
 
   $effect(() => {
     const b = appState.settings?.buddyAdd
@@ -145,15 +151,22 @@
       <h3 id="buddy-title">서이추 후보함</h3>
       <p class="sub">
         대기 {pendingCount}명 · 최종 확인은 직접 눌러요
-        {#if autoCollectSaved}<span class="auto-badge">자동 담기 켜짐</span>{/if}
+        {#if autoCollectSaved}
+          <span
+            class="auto-badge"
+            title="웹뷰에서 블로그 검색·추천 화면을 둘러볼 때 보이는 블로그 링크를 자동으로 후보함에 모으는 중이에요."
+            >자동 담기 켜짐</span
+          >
+        {/if}
       </p>
     </div>
     {#if buddy?.running}
-      <button type="button" class="stop" onclick={() => api.buddy.stop()}>중지</button>
+      <button type="button" class="stop" title="진행 중인 연속 서이추를 멈춰요." onclick={() => api.buddy.stop()}>중지</button>
     {:else}
       <button
         type="button"
         class="start"
+        title="대기 중인 후보의 서로이웃 신청 화면을 한 명씩 차례로 열고, 지정한 그룹과 멘트를 미리 채워 줘요. 최종 [확인]은 직접 눌러요."
         disabled={pendingCount === 0 || Boolean(sync?.running)}
         onclick={() => api.buddy.start()}
       >
@@ -165,7 +178,7 @@
   <div class="sync-box">
     <div class="sync-row">
       <div class="sync-info">
-        <span class="sync-title">
+        <span class="sync-title" title="마실 출석부(RSS)에는 넣지 않고, 서이추 후보함에서만 미리 제외하는 내 네이버 이웃 수예요.">
           {#if sync && sync.savedCount > 0}
             내 네이버 이웃 <b>{sync.savedCount}명</b> 제외 중
           {:else}
@@ -183,9 +196,14 @@
         </span>
       </div>
       {#if sync?.running}
-        <button type="button" class="sync-stop" onclick={() => api.buddy.syncStop()}>중지</button>
+        <button type="button" class="sync-stop" title="이웃 목록 동기화를 멈춰요. 지금까지 읽은 이웃은 그대로 제외돼요." onclick={() => api.buddy.syncStop()}>중지</button>
       {:else}
-        <button type="button" class="sync-btn" onclick={startSync}>
+        <button
+          type="button"
+          class="sync-btn"
+          title="내 네이버 열린이웃관리 화면을 한 쪽씩(3~6초 간격) 읽어 이미 추가된 이웃을 후보함에서 미리 제외해요."
+          onclick={startSync}
+        >
           {sync && sync.savedCount > 0 ? '다시 동기화' : '내 이웃 동기화'}
         </button>
       {/if}
@@ -213,8 +231,8 @@
       {/if}
       {#if buddy.mode === 'continuous'}
         <div class="guide-btns">
-          <button type="button" onclick={() => api.buddy.skip()}>제외하고 다음 <kbd>S</kbd></button>
-          <button type="button" onclick={() => api.buddy.next()}>다음 <kbd>→</kbd></button>
+          <button type="button" title="이 후보를 제외 목록으로 보내고 다음 후보를 열어요. (단축키 S)" onclick={() => api.buddy.skip()}>제외하고 다음 <kbd>S</kbd></button>
+          <button type="button" title="이 후보는 대기에 남겨 두고 다음 후보로 넘어가요. (단축키 →)" onclick={() => api.buddy.next()}>다음 <kbd>→</kbd></button>
         </div>
       {/if}
     </div>
@@ -225,6 +243,7 @@
       type="button"
       class="settings-toggle"
       aria-expanded={settingsOpen}
+      title="서로이웃 신청 시 미리 채울 이웃 그룹, 고정 신청 멘트, 웹뷰 자동 담기를 설정해요."
       onclick={() => (settingsOpen = !settingsOpen)}
     >
       <span>신청 설정</span>
@@ -266,24 +285,30 @@
   <form class="manual" onsubmit={addManual}>
     <div class="manual-head">
       <label for="buddy-manual">후보 담기</label>
-      <button type="button" class="scan-btn" disabled={scanning} onclick={scanCurrentPage}>
+      <button
+        type="button"
+        class="scan-btn"
+        title="지금 가운데 웹뷰에 보이는 블로그 검색·추천 화면의 링크들을 한 번에 후보함에 담아요."
+        disabled={scanning}
+        onclick={scanCurrentPage}
+      >
         {scanning ? '읽는 중…' : '지금 화면 담기'}
       </button>
     </div>
     <div class="row">
       <input id="buddy-manual" bind:value={manual} placeholder="블로그 ID나 주소" />
-      <button type="submit" disabled={!manual.trim()}>추가</button>
+      <button type="submit" title="입력한 블로그를 서이추 대기 후보로 추가해요." disabled={!manual.trim()}>추가</button>
     </div>
   </form>
 
   <div class="filters" role="tablist" aria-label="후보 상태">
-    <button type="button" role="tab" aria-selected={filter === 'pending'} onclick={() => (filter = 'pending')}>
+    <button type="button" role="tab" aria-selected={filter === 'pending'} title="아직 서로이웃을 신청하지 않은 대기 후보들이에요." onclick={() => (filter = 'pending')}>
       대기 {counts.pending}
     </button>
-    <button type="button" role="tab" aria-selected={filter === 'requested'} onclick={() => (filter = 'requested')}>
+    <button type="button" role="tab" aria-selected={filter === 'requested'} title="서로이웃 신청을 완료한 후보들이에요." onclick={() => (filter = 'requested')}>
       신청함 {counts.requested}
     </button>
-    <button type="button" role="tab" aria-selected={filter === 'excluded'} onclick={() => (filter = 'excluded')}>
+    <button type="button" role="tab" aria-selected={filter === 'excluded'} title="직접 제외했거나 서로이웃 신청을 받지 않는 블로그들이에요." onclick={() => (filter = 'excluded')}>
       제외·불가 {counts.excluded}
     </button>
   </div>
@@ -306,28 +331,28 @@
             <span class="name">{c.name || c.blogId}</span>
             <span class="id">{c.blogId}</span>
             <span class="meta">
-              <span class="source">{SOURCE_LABEL[c.source]}</span>
-              {#if c.status === 'unavailable'}<span class="state bad">서이추 불가</span>{/if}
-              {#if c.status === 'requested'}<span class="state ok">신청함</span>{/if}
-              {#if c.status === 'dismissed'}<span class="state">제외</span>{/if}
-              {#if c.note}<span class="note-text"> · {c.note}</span>{/if}
+              <span class="source" title={SOURCE_TIP[c.source]}>{SOURCE_LABEL[c.source]}</span>
+              {#if c.status === 'unavailable'}<span class="state bad" title="상대방이 서로이웃 신청을 막아 둔 블로그예요.">서이추 불가</span>{/if}
+              {#if c.status === 'requested'}<span class="state ok" title="서로이웃 신청을 보낸 기록이 있어요.">신청함</span>{/if}
+              {#if c.status === 'dismissed'}<span class="state" title="직접 제외한 후보예요.">제외</span>{/if}
+              {#if c.note}<span class="note-text" title={c.note}> · {c.note}</span>{/if}
             </span>
           </div>
           {#if c.sampleComment}
-            <div class="sample">
+            <div class="sample" title="이 후보가 남겼던 댓글이에요. AI 투나 엉뚱한 댓글인지 확인하고 제외할 수 있어요.">
               {#if c.samplePostTitle}<p class="sample-post">「{c.samplePostTitle}」</p>{/if}
               <p class="sample-text">{c.sampleComment}</p>
             </div>
           {/if}
           <div class="actions">
             {#if c.status === 'pending'}
-              <button type="button" class="primary" onclick={() => openCandidate(c)}>신청 열기</button>
-              <button type="button" onclick={() => api.naver.open(c.blogId)}>블로그</button>
-              <button type="button" onclick={() => setStatus(c, 'dismissed')}>제외</button>
+              <button type="button" class="primary" title="가운데 화면에 서로이웃 신청서를 열고 그룹과 고정 멘트를 채워 줘요." onclick={() => openCandidate(c)}>신청 열기</button>
+              <button type="button" title="가운데 화면에서 이 블로그를 먼저 구경해 봐요." onclick={() => api.naver.open(c.blogId)}>블로그</button>
+              <button type="button" title="이 후보를 제외·불가 탭으로 옮겨 신청 대상에서 빼요." onclick={() => setStatus(c, 'dismissed')}>제외</button>
             {:else}
-              <button type="button" onclick={() => api.naver.open(c.blogId)}>블로그</button>
-              <button type="button" onclick={() => setStatus(c, 'pending')}>다시 대기</button>
-              <button type="button" class="danger" onclick={() => remove(c)}>삭제</button>
+              <button type="button" title="가운데 화면에서 이 블로그를 열어요." onclick={() => api.naver.open(c.blogId)}>블로그</button>
+              <button type="button" title="이 후보를 다시 대기 목록으로 되돌려요." onclick={() => setStatus(c, 'pending')}>다시 대기</button>
+              <button type="button" class="danger" title="후보함 기록에서 완전히 지워요." onclick={() => remove(c)}>삭제</button>
             {/if}
           </div>
         </li>
