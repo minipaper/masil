@@ -225,3 +225,33 @@ describe('visitor_likes & my_likes (공감 답방)', () => {
     expect(repo.returnVisitInputs(db, '2000-01-01T00:00:00.000Z').myLikes).toHaveLength(0)
   })
 })
+
+describe('listBuddyCandidatesPage (페이징과 검색)', () => {
+  it('후보가 많아도 지정한 쪽 크기만큼 나눠 읽고 검색·댓글 필터가 동작한다', () => {
+    const bulk = Array.from({ length: 65 }, (_, i) => ({
+      blogId: `user_${String(i).padStart(3, '0')}`,
+      name: i === 5 ? '캠핑러버' : `블로거${i}`,
+      source: 'browse' as const,
+      sampleComment: i < 12 ? `좋은 글이에요 ${i}` : ''
+    }))
+    repo.upsertBuddyCandidates(db, bulk, 'me')
+
+    const p1 = repo.listBuddyCandidatesPage(db, { filter: 'pending', page: 1, pageSize: 25 })
+    expect(p1.items).toHaveLength(25)
+    expect(p1.total).toBe(65)
+    expect(p1.counts).toEqual({ pending: 65, requested: 0, excluded: 0 })
+
+    const p3 = repo.listBuddyCandidatesPage(db, { filter: 'pending', page: 3, pageSize: 25 })
+    expect(p3.items).toHaveLength(15)
+    expect(p3.page).toBe(3)
+
+    const onlyCmt = repo.listBuddyCandidatesPage(db, { filter: 'pending', onlyWithComment: true, page: 1, pageSize: 50 })
+    expect(onlyCmt.total).toBe(12)
+    expect(onlyCmt.items).toHaveLength(12)
+
+    const searched = repo.listBuddyCandidatesPage(db, { filter: 'pending', query: '캠핑', page: 1, pageSize: 50 })
+    expect(searched.items.map((c) => c.blogId)).toEqual(['user_005'])
+
+    expect(repo.listPendingBuddyIds(db)).toHaveLength(65)
+  })
+})

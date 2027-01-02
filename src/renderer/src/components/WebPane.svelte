@@ -88,6 +88,12 @@
     if (id) void api.naver.open(id)
     else appState.openSettings(true)
   }
+
+  const webviewMode = $derived(appState.settings?.webviewMode ?? 'mobile')
+  function toggleWebviewMode(): void {
+    const next = webviewMode === 'mobile' ? 'pc' : 'mobile'
+    void appState.saveSettings({ webviewMode: next })
+  }
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -132,6 +138,14 @@
     {#if round && !appState.roundFinished}
       <button type="button" class="act quiet" title="연속 마실 모드를 끝내고 자유롭게 둘러봐요." onclick={() => appState.endRound()}>마실 그만</button>
     {/if}
+    <button
+      type="button"
+      class="act"
+      title={webviewMode === 'mobile'
+        ? '지금 가벼운 모바일 화면으로 보고 있어요. 누르면 PC 블로그 화면으로 전환해요.'
+        : '지금 PC 블로그 화면으로 보고 있어요. 누르면 가벼운 모바일 화면으로 전환해요.'}
+      onclick={toggleWebviewMode}>{webviewMode === 'mobile' ? '모바일' : 'PC'}</button
+    >
     <button
       type="button"
       class="act"

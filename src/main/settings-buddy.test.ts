@@ -51,4 +51,10 @@ describe('buddyAdd 설정', () => {
     // 다시 읽어도 같다
     expect(getSettings(db).buddyAdd).toEqual(s.buddyAdd)
   })
+
+  it('webviewMode 기본값은 mobile이고 pc로 바꿀 수 있다', () => {
+    expect(getSettings(db).webviewMode).toBe('mobile')
+    expect(updateSettings(db, { webviewMode: 'pc' }).webviewMode).toBe('pc')
+    expect(getSettings(db).webviewMode).toBe('pc')
+  })
 })

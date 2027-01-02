@@ -1,7 +1,7 @@
 import { VisitorScan } from './visitor-scan'
 import { join } from 'node:path'
 import { app, BrowserWindow, Notification, session, shell, type Tray } from 'electron'
-import { parsePostRef } from '@shared/blog-id'
+import { parsePostRef, postUrl, switchWebviewUrlMode } from '@shared/blog-id'
 import { blogHomeId } from '@shared/buddy'
 import { IPC } from '@shared/ipc'
 import { NAVER_PARTITION } from '@shared/policy'
@@ -131,7 +131,8 @@ function openPost(postId: number): void {
   const db = getDb()
   const post = repo.getPost(db, postId)
   if (!post || !naverView) return
-  naverView.load(post.url)
+  const mode = getSettings(db).webviewMode
+  naverView.load(postUrl(post.blogId, post.logNo, mode))
   repo.applyPostEvent(db, postId, 'open')
   send(IPC.evSelectPost, postId)
   dataChanged()
@@ -294,6 +295,10 @@ if (!app.requestSingleInstanceLock()) {
         if (s.myBlogId) repo.deleteBuddyCandidate(db, s.myBlogId)
         repo.backfillBuddyCandidatesFromVisitors(db, s.myBlogId)
         send(IPC.evBuddy, buddy.getState())
+        // 웹뷰 모드(모바일↔PC)가 바뀌었으면 현재 열린 블로그 화면도 즉시 전환한다
+        const curUrl = naverView?.state().visible ? naverView.state().url : ''
+        const switched = curUrl ? switchWebviewUrlMode(curUrl, s.webviewMode) : null
+        if (switched) naverView?.load(switched)
         applyLoginItem(s)
       },
       style,

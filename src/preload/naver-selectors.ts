@@ -6,7 +6,7 @@
 export const SEL = {
   postBody: ['.se-main-container', '#postViewArea', '.post-view'],
   postTitle: ['.se-title-text', '.se_title', '.pcol1 .htitle', '.htitle'],
-  tags: '.wrap_tag a, .post_tag a',
+  tags: '.wrap_tag a, .post_tag a, [class*="PostTag"] a',
   captions: '.se-caption',
   places: '.se-map-title, .se-place-name',
   images: '.se-main-container img.se-image-resource, #postViewArea img',
@@ -20,9 +20,10 @@ export const SEL = {
 
   /**
    * 접힌 댓글 영역을 펼치는 토글 (CLAUDE.md 원칙 1의 허용 버튼).
+   * PC(#Comi{logNo})와 모바일(button[class*="Interact__comment_btn"]) 모두 지원한다.
    * 사용자가 "채우기"를 눌렀을 때만 누른다. 답방 확인은 아무것도 누르지 않는다.
    */
-  commentToggle: (logNo: string): string => `#Comi${logNo}`,
+  commentToggle: (logNo: string): string => `#Comi${logNo}, button[class*="Interact__comment_btn"]`,
   /** 댓글 목록 (확인: 2026-11-17). li의 data-info에 댓글 번호, 시각, 답글 단계, 내 댓글 여부가 있다 */
   commentList: '.u_cbox_list',
   commentItem: '.u_cbox_comment',

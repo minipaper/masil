@@ -2,16 +2,28 @@
   import { BUDDY_INVITE_MAX } from '@shared/buddy'
   import type {
     BuddyAddSettings,
+    BuddyCandidateCounts,
     BuddyCandidateEntry,
+    BuddyCandidateFilter,
     BuddyCandidateSource,
     BuddyCandidateStatus
   } from '@shared/types'
   import { appState } from '../lib/app-state.svelte'
 
   const api = window.masil
-  type Filter = 'pending' | 'requested' | 'excluded'
+  const PAGE_SIZE = 50
 
-  let filter = $state<Filter>('pending')
+  let filter = $state<BuddyCandidateFilter>('pending')
+  let query = $state('')
+  let onlyWithComment = $state(false)
+  let page = $state(1)
+  let items = $state<BuddyCandidateEntry[]>([])
+  let total = $state(0)
+  let counts = $state<BuddyCandidateCounts>({ pending: 0, requested: 0, excluded: 0 })
+  let loadingPage = $state(false)
+  let rootEl = $state<HTMLElement | null>(null)
+  let pageReq = 0
+
   let settingsOpen = $state(false)
   let manual = $state('')
   let note = $state<{ kind: 'ok' | 'error'; text: string } | null>(null)
@@ -27,19 +39,52 @@
   const sync = $derived(appState.buddy?.sync ?? null)
   const groups = $derived(appState.settings?.buddyAdd?.knownGroups ?? [])
   const autoCollectSaved = $derived(appState.settings?.buddyAdd?.autoCollectBrowse ?? false)
-  const pendingCount = $derived(appState.buddyPendingCount)
-  const counts = $derived({
-    pending: appState.buddyCandidates.filter((c) => c.status === 'pending').length,
-    requested: appState.buddyCandidates.filter((c) => c.status === 'requested').length,
-    excluded: appState.buddyCandidates.filter((c) => c.status === 'unavailable' || c.status === 'dismissed').length
+  const pendingCount = $derived(counts.pending || appState.buddyPendingCount)
+  const totalPages = $derived(Math.max(1, Math.ceil(total / PAGE_SIZE)))
+
+  async function fetchPage(): Promise<void> {
+    const req = ++pageReq
+    loadingPage = true
+    try {
+      const res = await api.buddy.listPage({
+        filter,
+        query,
+        onlyWithComment,
+        page,
+        pageSize: PAGE_SIZE
+      })
+      if (req !== pageReq) return
+      items = res.items
+      total = res.total
+      counts = res.counts
+      if (res.page !== page) page = res.page
+    } finally {
+      if (req === pageReq) loadingPage = false
+    }
+  }
+
+  // 필터·검색·페이지·상태 변경 시 현재 페이지(최대 50명)만 가볍게 다시 읽는다
+  $effect(() => {
+    void filter
+    void query
+    void onlyWithComment
+    void page
+    void appState.buddyVersion
+    const timer = setTimeout(() => void fetchPage(), 120)
+    return () => clearTimeout(timer)
   })
-  const list = $derived(
-    appState.buddyCandidates.filter((c) => {
-      if (filter === 'pending') return c.status === 'pending'
-      if (filter === 'requested') return c.status === 'requested'
-      return c.status === 'unavailable' || c.status === 'dismissed'
-    })
-  )
+
+  function changeFilter(next: BuddyCandidateFilter): void {
+    filter = next
+    page = 1
+  }
+
+  function goPage(next: number): void {
+    const clamped = Math.min(totalPages, Math.max(1, next))
+    if (clamped === page) return
+    page = clamped
+    rootEl?.closest('.scroll')?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
   const SOURCE_LABEL: Record<BuddyCandidateSource, string> = {
     visitor: '내 글 댓글',
@@ -108,7 +153,8 @@
     note = { kind: res.ok ? 'ok' : 'error', text: res.message }
     if (res.ok) {
       manual = ''
-      await appState.refreshBuddy()
+      page = 1
+      await fetchPage()
     }
   }
 
@@ -117,7 +163,7 @@
     try {
       const res = await api.buddy.scanPage()
       note = { kind: res.ok ? 'ok' : 'error', text: res.message }
-      if (res.added > 0) await appState.refreshBuddy()
+      if (res.added > 0) await fetchPage()
     } finally {
       scanning = false
     }
@@ -126,17 +172,17 @@
   async function openCandidate(c: BuddyCandidateEntry): Promise<void> {
     const res = await api.buddy.open(c.blogId)
     if (!res.ok) note = { kind: 'error', text: res.message }
-    await appState.refreshBuddy()
+    await fetchPage()
   }
 
   async function setStatus(c: BuddyCandidateEntry, status: BuddyCandidateStatus): Promise<void> {
     await api.buddy.setStatus(c.blogId, status)
-    await appState.refreshBuddy()
+    await fetchPage()
   }
 
   async function remove(c: BuddyCandidateEntry): Promise<void> {
     await api.buddy.remove(c.blogId)
-    await appState.refreshBuddy()
+    await fetchPage()
   }
 
   async function startSync(): Promise<void> {
@@ -145,7 +191,7 @@
   }
 </script>
 
-<section class="buddy" aria-labelledby="buddy-title">
+<section class="buddy" aria-labelledby="buddy-title" bind:this={rootEl}>
   <div class="top">
     <div>
       <h3 id="buddy-title">서이추 후보함</h3>
@@ -302,20 +348,51 @@
   </form>
 
   <div class="filters" role="tablist" aria-label="후보 상태">
-    <button type="button" role="tab" aria-selected={filter === 'pending'} title="아직 서로이웃을 신청하지 않은 대기 후보들이에요." onclick={() => (filter = 'pending')}>
+    <button type="button" role="tab" aria-selected={filter === 'pending'} title="아직 서로이웃을 신청하지 않은 대기 후보들이에요." onclick={() => changeFilter('pending')}>
       대기 {counts.pending}
     </button>
-    <button type="button" role="tab" aria-selected={filter === 'requested'} title="서로이웃 신청을 완료한 후보들이에요." onclick={() => (filter = 'requested')}>
+    <button type="button" role="tab" aria-selected={filter === 'requested'} title="서로이웃 신청을 완료한 후보들이에요." onclick={() => changeFilter('requested')}>
       신청함 {counts.requested}
     </button>
-    <button type="button" role="tab" aria-selected={filter === 'excluded'} title="직접 제외했거나 서로이웃 신청을 받지 않는 블로그들이에요." onclick={() => (filter = 'excluded')}>
+    <button type="button" role="tab" aria-selected={filter === 'excluded'} title="직접 제외했거나 서로이웃 신청을 받지 않는 블로그들이에요." onclick={() => changeFilter('excluded')}>
       제외·불가 {counts.excluded}
     </button>
   </div>
 
-  {#if list.length === 0}
+  <div class="search-bar">
+    <input
+      type="search"
+      bind:value={query}
+      oninput={() => (page = 1)}
+      placeholder="ID, 이름, 댓글 내용으로 찾기"
+      aria-label="서이추 후보 검색"
+      title="블로그 ID, 닉네임, 남긴 댓글 내용으로 후보를 걸러 봐요."
+    />
+    <label class="only-cmt" title="댓글 본문이 함께 저장된 후보만 먼저 모아 봐요.">
+      <input type="checkbox" bind:checked={onlyWithComment} onchange={() => (page = 1)} />
+      댓글 있음만
+    </label>
+  </div>
+
+  {#snippet pager()}
+    {#if totalPages > 1}
+      <div class="pager" role="navigation" aria-label="후보 페이지">
+        <button type="button" disabled={page <= 1} title="이전 50명 보기" onclick={() => goPage(page - 1)}>‹ 이전</button>
+        <span class="page-info" title="한 쪽에 최대 {PAGE_SIZE}명씩 보여 줘요 (현재 조건 총 {total}명).">
+          <b>{page}</b> / {totalPages}쪽 <small>({total}명)</small>
+        </span>
+        <button type="button" disabled={page >= totalPages} title="다음 50명 보기" onclick={() => goPage(page + 1)}>다음 ›</button>
+      </div>
+    {/if}
+  {/snippet}
+
+  {@render pager()}
+
+  {#if items.length === 0 && !loadingPage}
     <p class="empty">
-      {#if filter === 'pending'}
+      {#if query.trim() || onlyWithComment}
+        조건에 맞는 후보가 없어요.
+      {:else if filter === 'pending'}
         대기 중인 후보가 없어요. 내 글 댓글, 열린 글의 댓글, 웹뷰 링크에서 저절로 모여요.
       {:else if filter === 'requested'}
         아직 신청한 후보가 없어요.
@@ -325,7 +402,7 @@
     </p>
   {:else}
     <ul>
-      {#each list as c (c.blogId)}
+      {#each items as c (c.blogId)}
         <li>
           <div class="who">
             <span class="name">{c.name || c.blogId}</span>
@@ -358,6 +435,7 @@
         </li>
       {/each}
     </ul>
+    {@render pager()}
   {/if}
 </section>
 
@@ -671,6 +749,59 @@
     border-color: var(--cover);
     color: var(--cover-ink);
     font-weight: 600;
+  }
+  .search-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .search-bar input[type='search'] {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 12.5px;
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 3px 8px;
+    background: var(--paper);
+    color: var(--graphite);
+  }
+  .only-cmt {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--graphite-soft);
+    white-space: nowrap;
+  }
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--graphite-soft);
+  }
+  .pager button {
+    background: var(--paper);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 2px 10px;
+    font-size: 12px;
+    color: var(--graphite);
+  }
+  .pager button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .page-info b {
+    font-family: var(--font-head);
+    color: var(--graphite);
   }
   .empty {
     margin: 0;

@@ -1,3 +1,5 @@
+import type { WebviewMode } from './types'
+
 /** 네이버 블로그 ID 규칙: 영문 소문자, 숫자, -, _ */
 const BLOG_ID = /^[a-z0-9_-]{2,32}$/
 
@@ -74,8 +76,33 @@ export function cboxLogNo(id: string): string | null {
   return id.match(/^naverComment_\d+_(\d{6,})(?:_|$)/)?.[1] ?? null
 }
 
-export function postUrl(blogId: string, logNo: string): string {
-  return `https://blog.naver.com/${blogId}/${logNo}`
+export function postUrl(blogId: string, logNo: string, mode: WebviewMode = 'pc'): string {
+  const host = mode === 'mobile' ? 'm.blog.naver.com' : 'blog.naver.com'
+  return `https://${host}/${blogId}/${logNo}`
+}
+
+export function blogHomeUrl(blogId: string, mode: WebviewMode = 'pc'): string {
+  const host = mode === 'mobile' ? 'm.blog.naver.com' : 'blog.naver.com'
+  return `https://${host}/${blogId}`
+}
+
+/** 현재 열린 블로그 주소를 모바일 ↔ PC 모드로 바꾼다. 신청서·관리 화면 등은 바꾸지 않고 null */
+export function switchWebviewUrlMode(href: string, mode: WebviewMode): string | null {
+  let url: URL
+  try {
+    url = new URL(href)
+  } catch {
+    return null
+  }
+  const host = url.hostname.toLowerCase()
+  if (host !== 'blog.naver.com' && host !== 'm.blog.naver.com') return null
+  if (/BuddyAddForm\.naver|SympathyHistoryList\.naver|MyBlog\.naver/i.test(url.pathname)) return null
+  const ref = parsePostRef(href)
+  if (ref) return postUrl(ref.blogId, ref.logNo, mode)
+  const targetHost = mode === 'mobile' ? 'm.blog.naver.com' : 'blog.naver.com'
+  if (host === targetHost) return null
+  url.hostname = targetHost
+  return url.href
 }
 
 /** 모바일 댓글 화면. 댓글 목록이 펼쳐진 채로 뜬다 (답방 확인이 읽는다) */
@@ -113,14 +140,14 @@ export function rssUrl(blogId: string): string {
  * 웹뷰 주소창에 입력한 값을 열 주소로 바꾼다. 네이버 주소만 연다.
  * "springrain" → 블로그 홈, 글 주소 → 그 글, 그 밖의 네이버 주소(블로그 홈 등) → 그대로. 못 알아보면 null.
  */
-export function addressToUrl(input: string): string | null {
+export function addressToUrl(input: string, mode: WebviewMode = 'pc'): string | null {
   const raw = input.trim()
   if (!raw) return null
   const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
   const post = parsePostRef(withScheme)
-  if (post) return postUrl(post.blogId, post.logNo)
+  if (post) return postUrl(post.blogId, post.logNo, mode)
   const blogId = parseBlogId(raw)
-  if (blogId) return `https://blog.naver.com/${blogId}`
+  if (blogId) return blogHomeUrl(blogId, mode)
   try {
     const url = new URL(withScheme)
     const host = url.hostname.toLowerCase()

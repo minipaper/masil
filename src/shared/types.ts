@@ -115,6 +115,8 @@ export interface BuddyCandidateEntry {
   updatedAt: string
 }
 
+export type WebviewMode = 'mobile' | 'pc'
+
 export interface Settings {
   checkIntervalMinutes: number
   quietHours: QuietHours
@@ -124,6 +126,8 @@ export interface Settings {
   rightCollapsed: boolean
   /** 답방 확인에서 여는 내 최신 글 수 */
   replyCheckPosts: number
+  /** 가운데 블로그 웹뷰 모드 (기본: mobile — 가볍고 가운데 패널 폭에 맞음) */
+  webviewMode: WebviewMode
   ai: AiSettings
   /** 서로이웃 신청 도우미 */
   buddyAdd: BuddyAddSettings
@@ -344,6 +348,30 @@ export type BuddyFillStatus =
   | 'completed'
   | 'unavailable'
   | 'error'
+
+export type BuddyCandidateFilter = 'pending' | 'requested' | 'excluded'
+
+export interface BuddyCandidateCounts {
+  pending: number
+  requested: number
+  excluded: number
+}
+
+export interface BuddyCandidatePageQuery {
+  filter: BuddyCandidateFilter
+  query?: string
+  onlyWithComment?: boolean
+  page: number
+  pageSize?: number
+}
+
+export interface BuddyCandidatePage {
+  items: BuddyCandidateEntry[]
+  total: number
+  page: number
+  pageSize: number
+  counts: BuddyCandidateCounts
+}
 
 /** 내 네이버 이웃 제외 명단 동기화 상태 */
 export interface BuddySyncState {

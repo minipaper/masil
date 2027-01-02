@@ -41,7 +41,7 @@ import type { PostContent } from '@shared/prompt'
 import { putText } from './fill-text'
 import { SEL, first } from './naver-selectors'
 
-const isPostView = /\/PostView\.naver$/i.test(location.pathname) && location.hostname === 'blog.naver.com'
+const isPcPostView = /\/PostView\.naver$/i.test(location.pathname) && location.hostname === 'blog.naver.com'
 /** 답방 확인이 여는 모바일 댓글 화면. 읽기만 한다 */
 const isMobileComments =
   /\/PostView\.naver$/i.test(location.pathname) && location.hostname === 'm.blog.naver.com' && new URLSearchParams(location.search).get('modal') === 'comment'
@@ -53,6 +53,14 @@ const isSympathyList =
 /** 서로이웃 신청서 (모바일 AngularJS). 최종 확인 버튼은 누르지 않는다 (CLAUDE.md 원칙 1) */
 const isBuddyAddForm =
   location.hostname === 'm.blog.naver.com' && /\/BuddyAddForm\.naver\/?$/i.test(location.pathname)
+
+// "PostView.naver?blogId=…&logNo=…"와 "m.blog.naver.com/{id}/{logNo}" 모두. 첫 화면에는 글 번호가 없다
+const blogId = parseBlogId(location.href) ?? ''
+const logNo = parsePostRef(location.href)?.logNo ?? ''
+/** PC PostView와 모바일 글 화면(m.blog.naver.com/{id}/{logNo}) 모두 글 화면으로 다룬다 (2027-01-02) */
+const isMobilePostView =
+  location.hostname === 'm.blog.naver.com' && !isMobileComments && !isBuddyAddForm && Boolean(blogId && logNo)
+const isPostView = isPcPostView || isMobilePostView
 
 function isTopFrame(): boolean {
   try {
@@ -71,10 +79,6 @@ function isBuddyLogin(): boolean {
     return false
   }
 }
-
-// "PostView.naver?blogId=…&logNo=…"와 "m.blog.naver.com/{id}/{logNo}" 모두. 첫 화면에는 글 번호가 없다
-const blogId = parseBlogId(location.href) ?? ''
-const logNo = parsePostRef(location.href)?.logNo ?? ''
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
@@ -386,21 +390,37 @@ function onSubmitClick(button: Element): void {
 }
 
 /**
- * 사용자가 펼친 댓글 목록에 내 댓글이 있으면 알린다 (누르는 것, 새로 요청하는 것 없음).
- * 휴대폰에서 단 댓글처럼 등록 감지를 거치지 않은 것도 "다녀옴"으로 치기 위해서다.
+ * 사용자가 펼친 댓글 목록에서 내 댓글(다녀옴 기록)과 다른 작성자(후보 수집)를 한 옵저버로 함께 읽는다.
+ * 댓글 영역(.u_cbox_list)이 없을 때는 즉시 빠져나와 스크롤 부담을 줄인다.
  */
-function watchMine(): void {
-  const known = new Set<string>()
+let commentListWatcherStarted = false
+function watchCommentListPassive(): void {
+  if (commentListWatcherStarted || !document.body) return
+  commentListWatcherStarted = true
+  const knownMine = new Set<string>()
+  const knownOthers = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
   const check = (): void => {
     timer = null
-    const items = readMine(document).filter((c) => !known.has(c.commentNo))
-    if (items.length === 0) return
-    for (const c of items) known.add(c.commentNo)
-    ipcRenderer.send(NAVER_FRAME.myComments, { blogId, items } satisfies MyCommentsReport)
+    if (!document.querySelector(SEL.commentList)) return
+    const mine = readMine(document).filter((c) => !knownMine.has(c.commentNo))
+    if (mine.length > 0) {
+      for (const c of mine) knownMine.add(c.commentNo)
+      ipcRenderer.send(NAVER_FRAME.myComments, { blogId, items: mine } satisfies MyCommentsReport)
+    }
+    const others = readCommenters().filter((c) => !knownOthers.has(c.blogId))
+    if (others.length > 0) {
+      for (const c of others) knownOthers.add(c.blogId)
+      ipcRenderer.send(NAVER_FRAME.commentersFound, {
+        pageBlogId: blogId,
+        pageTitle: postTitle(),
+        url: location.href,
+        commenters: others
+      } satisfies CommentersFound)
+    }
   }
   new MutationObserver(() => {
-    timer ??= setTimeout(check, 1000)
+    timer ??= setTimeout(check, 1200)
   }).observe(document.body, { childList: true, subtree: true })
   check()
 }
@@ -416,7 +436,7 @@ function onLikeClick(btn: Element): void {
 }
 
 // 댓글·공감은 글 화면(PostView)뿐 아니라 블로그 첫 화면(PostList)과 모바일 화면에서도 남길 수 있다 (2026-12-24, 2026-12-31)
-if (isBlogPage && blogId && !isMobileComments && !isSympathyList) {
+if (isBlogPage && blogId && !isMobileComments && !isSympathyList && !isBuddyAddForm) {
   document.addEventListener(
     'click',
     (e) => {
@@ -428,7 +448,8 @@ if (isBlogPage && blogId && !isMobileComments && !isSympathyList) {
     },
     true
   )
-  window.addEventListener('DOMContentLoaded', watchMine)
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', watchCommentListPassive)
+  else watchCommentListPassive()
 }
 
 if (isPostView && blogId && logNo) {
@@ -450,11 +471,17 @@ if (isPostView && blogId && logNo) {
     if (req.logNo === logNo) watchComments()
   })
 
-  window.addEventListener('DOMContentLoaded', () => {
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', () => {
+      void waitFor(extractPost, 15_000, 300).then((post) => {
+        if (post) ipcRenderer.send(NAVER_FRAME.post, post)
+      })
+    })
+  } else {
     void waitFor(extractPost, 15_000, 300).then((post) => {
       if (post) ipcRenderer.send(NAVER_FRAME.post, post)
     })
-  })
+  }
 }
 
 // 이웃 가져오기: 사용자가 "이 화면에서 읽기"를 눌렀을 때만 링크를 읽는다 (클릭이나 이동은 하지 않는다)
@@ -744,35 +771,6 @@ function readCommenters(): { blogId: string; name: string; comment: string }[] {
     })
   }
   return out
-}
-
-let commentersStarted = false
-function watchCommenters(): void {
-  if (commentersStarted || !document.body) return
-  commentersStarted = true
-  const known = new Set<string>()
-  let timer: ReturnType<typeof setTimeout> | null = null
-  const check = (): void => {
-    timer = null
-    const fresh = readCommenters().filter((c) => !known.has(c.blogId))
-    if (fresh.length === 0) return
-    for (const c of fresh) known.add(c.blogId)
-    ipcRenderer.send(NAVER_FRAME.commentersFound, {
-      pageBlogId: blogId,
-      pageTitle: postTitle(),
-      url: location.href,
-      commenters: fresh
-    } satisfies CommentersFound)
-  }
-  new MutationObserver(() => {
-    timer ??= setTimeout(check, 800)
-  }).observe(document.body, { childList: true, subtree: true })
-  check()
-}
-
-if (isBlogPage && !isBuddyAddForm && !isMobileComments && !isSympathyList) {
-  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', watchCommenters)
-  else watchCommenters()
 }
 
 // ───────── 웹뷰에서 자동 담기: 지금 보이는 화면의 블로그 링크 (PC mainFrame iframe 포함) ─────────

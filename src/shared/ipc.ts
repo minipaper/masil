@@ -46,6 +46,7 @@ export const IPC = {
   repliesFill: 'replies:fill',
   findMyBlog: 'naver:find-my-blog',
   buddyList: 'buddy:list',
+  buddyListPage: 'buddy:list-page',
   buddyAdd: 'buddy:add',
   buddyOpen: 'buddy:open',
   buddyStart: 'buddy:start',

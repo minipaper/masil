@@ -2,7 +2,6 @@ import { buildRollView, lastCommentMap, normalizeRollSort, roundOrder, type Roll
 import { pickNextInRound, summarizeRound } from '@shared/round'
 import type {
   BuddyAddState,
-  BuddyCandidateEntry,
   CheckStatus,
   CommentRecord,
   CurrentPost,
@@ -71,12 +70,10 @@ class AppState {
   settingsOpen = $state(false)
   /** 이웃 가져오기 패널 (왼쪽) */
   importOpen = $state(false)
-  /** 서로이웃 후보함과 신청 도우미 */
+  /** 서로이웃 후보함과 신청 도우미 (목록은 BuddyPanel이 50명씩 페이징으로 읽는다) */
   buddy = $state<BuddyAddState | null>(null)
-  buddyCandidates = $state<BuddyCandidateEntry[]>([])
-  buddyPendingCount = $derived(
-    this.buddy?.pendingCount ?? this.buddyCandidates.filter((c) => c.status === 'pending').length
-  )
+  buddyVersion = $state(0)
+  buddyPendingCount = $derived(this.buddy?.pendingCount ?? 0)
   /** 마실 모드: 시작 시각과 시작할 때 남은 글 수 */
   round = $state<{ startedAt: string; total: number; visited: number[] } | null>(null)
   roundFinished = $state(false)
@@ -129,7 +126,7 @@ class AppState {
   async init(): Promise<void> {
     api.onDataChanged(() => {
       void this.refresh()
-      void this.refreshBuddy()
+      this.buddyVersion++
     })
     api.onSelectPost((id) => {
       this.selectedPostId = id
@@ -151,7 +148,7 @@ class AppState {
     api.onSettings((s) => (this.settings = s))
     api.onBuddyState((s) => {
       this.buddy = s
-      void this.refreshBuddy()
+      this.buddyVersion++
     })
     api.onCommentConfirmed((c) => {
       // 마실 중이면 등록이 확인된 뒤 잠깐 보여 주고 다음 글로
@@ -163,18 +160,16 @@ class AppState {
       if (blogId === this.historyBlogId) void this.loadHistory()
     })
 
-    const [settings, check, naver, current, drafts, replies, visitStatus, buddy, buddyCandidates] =
-      await Promise.all([
-        api.settings.get(),
-        api.check.status(),
-        api.naver.state(),
-        api.drafts.current(),
-        api.drafts.state(),
-        api.replies.state(),
-        api.visits.status(),
-        api.buddy.state(),
-        api.buddy.list()
-      ])
+    const [settings, check, naver, current, drafts, replies, visitStatus, buddy] = await Promise.all([
+      api.settings.get(),
+      api.check.status(),
+      api.naver.state(),
+      api.drafts.current(),
+      api.drafts.state(),
+      api.replies.state(),
+      api.visits.status(),
+      api.buddy.state()
+    ])
     this.replies = replies
     this.visitStatus = visitStatus
     this.settings = settings
@@ -183,12 +178,11 @@ class AppState {
     this.currentPost = current
     this.drafts = drafts
     this.buddy = buddy
-    this.buddyCandidates = buddyCandidates
     await this.refresh()
   }
 
-  async refreshBuddy(): Promise<void> {
-    this.buddyCandidates = await api.buddy.list()
+  bumpBuddy(): void {
+    this.buddyVersion++
   }
 
   async loadHistory(): Promise<void> {

@@ -14,6 +14,8 @@ import { pickRequestDelay } from '@shared/policy'
 import type {
   BuddyAddState,
   BuddyCandidateEntry,
+  BuddyCandidatePage,
+  BuddyCandidatePageQuery,
   BuddyCandidateStatus,
   BuddyGroup,
   BuddySyncState,
@@ -158,7 +160,7 @@ export class BuddyAddController {
   }
 
   private pendingCount(): number {
-    return repo.listBuddyCandidates(this.db).filter((c) => c.status === 'pending').length
+    return repo.buddyCandidateCounts(this.db).pending
   }
 
   private emit(): void {
@@ -172,6 +174,10 @@ export class BuddyAddController {
 
   list(): BuddyCandidateEntry[] {
     return repo.listBuddyCandidates(this.db)
+  }
+
+  listPage(q: BuddyCandidatePageQuery): BuddyCandidatePage {
+    return repo.listBuddyCandidatesPage(this.db, q)
   }
 
   addManual(input: string): { ok: boolean; message: string } {
@@ -232,7 +238,7 @@ export class BuddyAddController {
   /** "서이추 시작": 대기 후보를 하나씩 연다 */
   start(): void {
     if (this.state.sync.running) return
-    const pending = repo.listBuddyCandidates(this.db).filter((c) => c.status === 'pending')
+    const pending = repo.listPendingBuddyIds(this.db)
     this.clearTimer()
     if (pending.length === 0) {
       this.setState({
@@ -249,7 +255,7 @@ export class BuddyAddController {
       })
       return
     }
-    this.queue = pending.map((c) => c.blogId)
+    this.queue = pending
     this.index = 0
     this.frame = null
     this.fillRequestId = null

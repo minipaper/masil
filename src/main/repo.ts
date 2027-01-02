@@ -5,7 +5,10 @@ import { NAME_SQL, baseName } from '@shared/neighbor-name'
 import { nextStatus, type PostEvent } from '@shared/post-state'
 import { ROLL_WINDOW_DAYS } from '@shared/roll'
 import type {
+  BuddyCandidateCounts,
   BuddyCandidateEntry,
+  BuddyCandidatePage,
+  BuddyCandidatePageQuery,
   BuddyCandidateSource,
   BuddyCandidateStatus,
   Closeness,
@@ -729,6 +732,99 @@ export function listBuddyCandidates(db: DB): BuddyCandidateEntry[] {
     )
     .all() as BuddyCandidateRow[]
   return rows.map(toBuddyCandidate)
+}
+
+/** 상태별 후보 수만 빠르게 센다 (수천 명이어도 전체 행을 읽지 않는다) */
+export function buddyCandidateCounts(db: DB): BuddyCandidateCounts {
+  const rows = db
+    .prepare(
+      `SELECT status, COUNT(*) AS cnt
+       FROM buddy_candidates
+       WHERE blog_id NOT IN (SELECT blog_id FROM neighbors)
+         AND blog_id NOT IN (SELECT blog_id FROM naver_buddies)
+       GROUP BY status`
+    )
+    .all() as { status: BuddyCandidateStatus; cnt: number }[]
+  const counts: BuddyCandidateCounts = { pending: 0, requested: 0, excluded: 0 }
+  for (const r of rows) {
+    if (r.status === 'pending') counts.pending += r.cnt
+    else if (r.status === 'requested') counts.requested += r.cnt
+    else counts.excluded += r.cnt
+  }
+  return counts
+}
+
+/** 연속 서이추 시작용: 대기 후보의 blog_id만 가볍게 뽑는다 */
+export function listPendingBuddyIds(db: DB): string[] {
+  const rows = db
+    .prepare(
+      `SELECT blog_id
+       FROM buddy_candidates
+       WHERE status = 'pending'
+         AND blog_id NOT IN (SELECT blog_id FROM neighbors)
+         AND blog_id NOT IN (SELECT blog_id FROM naver_buddies)
+       ORDER BY discovered_at DESC, blog_id ASC`
+    )
+    .all() as { blog_id: string }[]
+  return rows.map((r) => r.blog_id)
+}
+
+/**
+ * 서이추 후보함 페이징 조회 (2027-01-02).
+ * 후보가 수천 명 쌓여도 한 번에 pageSize(기본 50)명만 읽어 렌더링 버벅임을 막는다.
+ */
+export function listBuddyCandidatesPage(db: DB, q: BuddyCandidatePageQuery): BuddyCandidatePage {
+  const pageSize = Math.min(200, Math.max(10, Math.floor(q.pageSize ?? 50)))
+  const counts = buddyCandidateCounts(db)
+
+  const where: string[] = [
+    `blog_id NOT IN (SELECT blog_id FROM neighbors)`,
+    `blog_id NOT IN (SELECT blog_id FROM naver_buddies)`
+  ]
+  const params: unknown[] = []
+
+  if (q.filter === 'pending') where.push(`status = 'pending'`)
+  else if (q.filter === 'requested') where.push(`status = 'requested'`)
+  else where.push(`status IN ('unavailable', 'dismissed')`)
+
+  if (q.onlyWithComment) where.push(`sample_comment != ''`)
+
+  const keyword = (q.query ?? '').trim().toLowerCase()
+  if (keyword) {
+    const like = `%${keyword}%`
+    where.push(`(LOWER(blog_id) LIKE ? OR LOWER(name) LIKE ? OR LOWER(sample_comment) LIKE ? OR LOWER(sample_post_title) LIKE ?)`)
+    params.push(like, like, like, like)
+  }
+
+  const whereSql = where.join(' AND ')
+  const total = (db.prepare(`SELECT COUNT(*) AS cnt FROM buddy_candidates WHERE ${whereSql}`).get(...params) as { cnt: number }).cnt
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const page = Math.min(totalPages, Math.max(1, Math.floor(q.page || 1)))
+  const offset = (page - 1) * pageSize
+  const orderSql =
+    q.filter === 'requested'
+      ? `COALESCE(requested_at, updated_at) DESC, blog_id ASC`
+      : q.filter === 'excluded'
+        ? `updated_at DESC, blog_id ASC`
+        : `discovered_at DESC, blog_id ASC`
+
+  const rows = db
+    .prepare(
+      `SELECT blog_id, name, source, status, note, sample_comment, sample_post_title, discovered_at, requested_at, updated_at
+       FROM buddy_candidates
+       WHERE ${whereSql}
+       ORDER BY ${orderSql}
+       LIMIT ? OFFSET ?`
+    )
+    .all(...params, pageSize, offset) as BuddyCandidateRow[]
+
+  return {
+    items: rows.map(toBuddyCandidate),
+    total,
+    page,
+    pageSize,
+    counts
+  }
 }
 
 export function getBuddyCandidate(db: DB, blogId: string): BuddyCandidateEntry | null {

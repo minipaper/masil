@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: StoredSettings = {
   paneWidths: { left: 352, right: 380 },
   rightCollapsed: false,
   replyCheckPosts: REPLY_CHECK_POSTS.default,
+  webviewMode: 'mobile',
   ai: DEFAULT_AI,
   buddyAdd: DEFAULT_BUDDY_ADD
 }
@@ -46,6 +47,7 @@ function normalize(s: StoredSettings): StoredSettings {
     checkIntervalMinutes: clampCheckInterval(s.checkIntervalMinutes),
     myBlogId: s.myBlogId ? parseBlogId(String(s.myBlogId)) : null,
     replyCheckPosts: clampInt(s.replyCheckPosts, REPLY_CHECK_POSTS.min, REPLY_CHECK_POSTS.max, REPLY_CHECK_POSTS.default),
+    webviewMode: s.webviewMode === 'pc' ? 'pc' : 'mobile',
     paneWidths: {
       left: clampInt(s.paneWidths.left, 280, 560, 352),
       right: clampInt(s.paneWidths.right, 300, 560, 380)

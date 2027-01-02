@@ -4,6 +4,8 @@ import type {
   AddNeighborResult,
   BuddyAddState,
   BuddyCandidateEntry,
+  BuddyCandidatePage,
+  BuddyCandidatePageQuery,
   BuddyCandidateStatus,
   BuddyScan,
   ImportProgress,
@@ -124,6 +126,7 @@ export interface MasilApi {
   /** 서로이웃 후보함과 신청 도우미 */
   buddy: {
     list(): Promise<BuddyCandidateEntry[]>
+    listPage(q: BuddyCandidatePageQuery): Promise<BuddyCandidatePage>
     add(input: string): Promise<{ ok: boolean; message: string }>
     /** 사용자가 누른 후보의 신청서를 연다 (단건) */
     open(blogId: string): Promise<{ ok: boolean; message: string }>

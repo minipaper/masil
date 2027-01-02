@@ -89,6 +89,7 @@ const api: MasilApi = {
   },
   buddy: {
     list: () => ipcRenderer.invoke(IPC.buddyList),
+    listPage: (q) => ipcRenderer.invoke(IPC.buddyListPage, q),
     add: (input) => ipcRenderer.invoke(IPC.buddyAdd, input),
     open: (blogId) => ipcRenderer.invoke(IPC.buddyOpen, blogId),
     start: () => ipcRenderer.invoke(IPC.buddyStart),

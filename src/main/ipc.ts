@@ -3,7 +3,7 @@ import { ipcMain } from 'electron'
 import { addressToUrl, parseBlogId } from '@shared/blog-id'
 import { IPC, type NaverNav } from '@shared/ipc'
 import type { BrowserWindow } from 'electron'
-import type { AddNeighborResult, BuddyCandidateStatus, NeighborPatch, Rect, Settings } from '@shared/types'
+import type { AddNeighborResult, BuddyCandidatePageQuery, BuddyCandidateStatus, NeighborPatch, Rect, Settings } from '@shared/types'
 import { app } from 'electron'
 import { exportData, importData } from './backup'
 import type { Updater } from './updater'
@@ -102,9 +102,9 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.on(IPC.naverSetBounds, (_e, rect: Rect) => ctx.naver()?.setBounds(rect))
   ipcMain.on(IPC.naverSetHidden, (_e, hidden: boolean) => ctx.naver()?.setHidden(Boolean(hidden)))
-  ipcMain.on(IPC.naverNav, (_e, action: NaverNav) => ctx.naver()?.nav(action))
+  ipcMain.on(IPC.naverNav, (_e, action: NaverNav) => ctx.naver()?.nav(action, getSettings(db).webviewMode))
   ipcMain.handle(IPC.naverOpen, (_e, input: string) => {
-    const url = addressToUrl(String(input ?? ''))
+    const url = addressToUrl(String(input ?? ''), getSettings(db).webviewMode)
     if (!url) return { ok: false, message: '네이버 블로그만 열 수 있어요.' }
     ctx.naver()?.load(url)
     return { ok: true, message: '' }
@@ -177,6 +177,7 @@ export function registerIpc(ctx: Ctx): void {
 
   // ── 서로이웃 후보함과 신청 도우미 ──
   ipcMain.handle(IPC.buddyList, () => ctx.buddy.list())
+  ipcMain.handle(IPC.buddyListPage, (_e, q: BuddyCandidatePageQuery) => ctx.buddy.listPage(q))
   ipcMain.handle(IPC.buddyAdd, (_e, input: string) => ctx.buddy.addManual(String(input ?? '')))
   ipcMain.handle(IPC.buddyOpen, (_e, blogId: string) => ctx.buddy.open(String(blogId ?? '')))
   ipcMain.handle(IPC.buddyStart, () => ctx.buddy.start())

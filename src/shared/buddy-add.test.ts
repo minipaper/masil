@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buddyListManageUrl, mobileBuddyAddUrl } from './blog-id'
+import { addressToUrl, blogHomeUrl, buddyListManageUrl, mobileBuddyAddUrl, postUrl, switchWebviewUrlMode } from './blog-id'
 import {
   BUDDY_INVITE_MAX,
   DEFAULT_BUDDY_ADD,
@@ -162,5 +162,25 @@ describe('buddyListManageUrl & parseBuddyManageTotal', () => {
     expect(parseBuddyManageTotal('정렬된 이웃 502명')).toBe(502)
     expect(parseBuddyManageTotal('정렬된 이웃 1,234명')).toBe(1234)
     expect(parseBuddyManageTotal('이웃 없음')).toBeNull()
+  })
+})
+
+describe('모바일/PC 웹뷰 주소 변환', () => {
+  it('모바일 모드로 글·블로그 홈·입력 주소를 만든다', () => {
+    expect(postUrl('sunny', '224000000001', 'mobile')).toBe('https://m.blog.naver.com/sunny/224000000001')
+    expect(blogHomeUrl('sunny', 'mobile')).toBe('https://m.blog.naver.com/sunny')
+    expect(addressToUrl('sunny', 'mobile')).toBe('https://m.blog.naver.com/sunny')
+    expect(addressToUrl('https://blog.naver.com/sunny/224000000001', 'mobile')).toBe(
+      'https://m.blog.naver.com/sunny/224000000001'
+    )
+  })
+  it('열린 블로그 주소를 모바일↔PC로 전환하고 신청서 등은 그대로 둔다', () => {
+    expect(switchWebviewUrlMode('https://blog.naver.com/sunny/224000000001', 'mobile')).toBe(
+      'https://m.blog.naver.com/sunny/224000000001'
+    )
+    expect(switchWebviewUrlMode('https://m.blog.naver.com/sunny/224000000001', 'pc')).toBe(
+      'https://blog.naver.com/sunny/224000000001'
+    )
+    expect(switchWebviewUrlMode('https://m.blog.naver.com/BuddyAddForm.naver?blogId=sunny', 'pc')).toBeNull()
   })
 })

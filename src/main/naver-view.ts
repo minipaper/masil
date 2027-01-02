@@ -2,11 +2,12 @@ import { join } from 'node:path'
 import { app, BrowserWindow, WebContentsView, session, shell } from 'electron'
 import { NAVER_PARTITION } from '@shared/policy'
 import type { NaverNav } from '@shared/ipc'
-import type { NaverViewState, Rect } from '@shared/types'
+import type { NaverViewState, Rect, WebviewMode } from '@shared/types'
 import { toChromeUserAgent } from '@shared/user-agent'
 
-const LOGIN_URL = 'https://nid.naver.com/nidlogin.login?mode=form&url=https%3A%2F%2Fblog.naver.com%2F'
-const HOME_URL = 'https://blog.naver.com/'
+const LOGIN_URL = 'https://nid.naver.com/nidlogin.login?mode=form&url=https%3A%2F%2Fm.blog.naver.com%2F'
+const HOME_URL_MOBILE = 'https://m.blog.naver.com/'
+const HOME_URL_PC = 'https://blog.naver.com/'
 
 function isNaverHost(url: string): boolean {
   try {
@@ -138,7 +139,7 @@ export class NaverView {
     void this.view.webContents.loadURL(url)
   }
 
-  nav(action: NaverNav): void {
+  nav(action: NaverNav, mode: WebviewMode = 'mobile'): void {
     const wc = this.view.webContents
     switch (action) {
       case 'back':
@@ -154,7 +155,7 @@ export class NaverView {
         this.load(LOGIN_URL)
         break
       case 'home':
-        this.load(HOME_URL)
+        this.load(mode === 'mobile' ? HOME_URL_MOBILE : HOME_URL_PC)
         break
     }
   }
