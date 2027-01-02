@@ -10,6 +10,7 @@
   import type { Post, ReturnVisitItem } from '@shared/types'
   import { appState } from '../lib/app-state.svelte'
   import Mark from './Mark.svelte'
+  import ReactionIcon from './ReactionIcon.svelte'
 
   const api = window.masil
   const QUIET_DAYS = 30
@@ -93,22 +94,28 @@
     <button type="button" class="row-btn visit-row" title={visitRowTip(v)} onclick={() => openVisit(v)}>
       <span class="nm">
         {v.name}
-        {#if v.kind === 'like'}
-          <span
-            class="like-badge"
-            title="버튼이 아니라 상태 표시예요. 댓글 없이 내 글에 공감(하트)만 눌러 준 분이라, 가서 공감만 눌러 주셔도 답방 완료돼요."
-            >♥ 공감만</span
-          >
-          {#if v.likeCount > 1}
-            <span class="cnt" title="최근 30일 안에 내 글 {v.likeCount}편에 공감을 눌러 준 분이에요.">{v.likeCount}편</span>
+        <span class="rx">
+          {#if v.kind === 'comment' || v.kind === 'both'}
+            <ReactionIcon
+              kind="comment"
+              title={v.kind === 'both'
+                ? '내 글에 댓글을 달아 준 분이에요 (공감도 함께 눌렀어요). 가서 댓글을 남기면 답방 완료돼요.'
+                : '내 글에 댓글을 달아 준 분이에요. 가서 댓글을 남기면 답방 완료돼요.'}
+            />
           {/if}
-        {:else}
-          {#if v.kind === 'both'}
-            <span class="like-mini" title="내 글에 댓글도 달고 공감(하트)도 함께 눌러 준 분이에요.">♥</span>
+          {#if v.kind === 'like' || v.kind === 'both'}
+            <ReactionIcon
+              kind="like"
+              title={v.kind === 'like'
+                ? '내 글에 공감(하트)만 눌러 준 분이에요. 가서 공감만 눌러 주셔도 답방 완료돼요.'
+                : '내 글에 공감(하트)도 함께 눌러 준 분이에요.'}
+            />
           {/if}
-          {#if v.count > 1}
-            <span class="cnt" title="최근 30일 안에 내 글에 댓글을 {v.count}번 달아 준 분이에요.">댓글 {v.count}번</span>
-          {/if}
+        </span>
+        {#if v.kind === 'like' && v.likeCount > 1}
+          <span class="cnt" title="최근 30일 안에 내 글 {v.likeCount}편에 공감을 눌러 준 분이에요.">{v.likeCount}편</span>
+        {:else if v.count > 1}
+          <span class="cnt" title="최근 30일 안에 내 글에 댓글을 {v.count}번 달아 준 분이에요.">댓글 {v.count}번</span>
         {/if}
         {#if showDone && v.visitedAt}
           <span class="done-badge" title="답방을 마친 분이에요 ({formatPostTime(v.visitedAt)}).">답방 완료</span>
@@ -306,7 +313,12 @@
                       <td class="who">
                         <button type="button" class="row-btn" title={visitRowTip(v)} onclick={() => openVisit(v)}>
                           <span class="nm">
-                            {v.name}<span class="done-badge" title="답방을 마친 분이에요.">답방 완료</span>
+                            {v.name}
+                            <span class="rx">
+                              {#if v.kind === 'comment' || v.kind === 'both'}<ReactionIcon kind="comment" title="댓글을 달아 준 분이에요." />{/if}
+                              {#if v.kind === 'like' || v.kind === 'both'}<ReactionIcon kind="like" title="공감(하트)을 눌러 준 분이에요." />{/if}
+                            </span>
+                            <span class="done-badge" title="답방을 마친 분이에요.">답방 완료</span>
                           </span>
                           <span class="pt">{visitTargetTitle(e.target)}</span>
                           <span class="tm">{formatAgo(v.lastAt)} {v.kind === 'like' ? '공감' : '댓글'}</span>
@@ -446,29 +458,18 @@
   .sub.id {
     font-size: 11px;
   }
+  .rx {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: 5px;
+    vertical-align: middle;
+  }
   .cnt {
     margin-left: 6px;
     font-weight: 400;
     font-size: 11.5px;
     color: var(--margin);
-  }
-  .like-badge {
-    margin-left: 6px;
-    padding: 0 6px;
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--margin);
-    background: rgba(214, 92, 88, 0.12);
-    border-radius: 999px;
-    line-height: 17px;
-    display: inline-block;
-    cursor: help;
-  }
-  .like-mini {
-    margin-left: 5px;
-    font-size: 12px;
-    color: var(--margin);
-    cursor: help;
   }
   .done-badge {
     margin-left: 6px;

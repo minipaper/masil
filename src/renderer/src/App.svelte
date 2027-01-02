@@ -8,6 +8,7 @@
   import TitleBar from './components/TitleBar.svelte'
   import WebPane from './components/WebPane.svelte'
   import Mark from './components/Mark.svelte'
+  import ReactionIcon from './components/ReactionIcon.svelte'
   import { appState, type LeftTab } from './lib/app-state.svelte'
   const api = window.masil
   let copied = $state(false)
@@ -215,8 +216,11 @@
     </div>
     {#if appState.leftTab === 'today'}
       <div class="legend">
+        <span title="답방 목록의 연필 아이콘: 내 글에 댓글을 달아 준 분"><ReactionIcon kind="comment" />댓글</span>
+        <span title="답방 목록의 하트 아이콘: 내 글에 공감(하트)을 눌러 준 분"><ReactionIcon kind="like" />공감</span>
+        <span class="sep" aria-hidden="true">·</span>
         <span title="빨간 동그라미: 댓글 등록까지 확인된 글"><Mark kind="comment" label="" />댓글</span>
-        <span title="파란 동그라미: 열어 읽었거나 공감(하트)을 누른 글"><Mark kind="read" label="" />읽음, 공감</span>
+        <span title="파란 동그라미: 열어 읽었거나 공감(하트)을 누른 글"><Mark kind="read" label="" />읽음</span>
         <span title="회색 세모: 댓글을 남기지 않고 건너뛴 글"><Mark kind="skip" label="" />건너뜀</span>
       </div>
     {/if}
@@ -409,11 +413,15 @@
   }
   .legend {
     display: flex;
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 8px 10px;
     padding: 6px 18px;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--graphite-soft);
     border-top: 1px solid var(--line);
+  }
+  .legend .sep {
+    color: var(--rule-soft);
   }
   .legend span {
     display: inline-flex;
